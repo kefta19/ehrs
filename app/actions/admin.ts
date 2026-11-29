@@ -8,8 +8,62 @@ import { prisma } from "@/lib/prisma";
 import { notify } from "@/lib/notify";
 import { notifyAuctionParticipant } from "@/lib/auction-notifications";
 import { logAudit } from "@/lib/security";
+import { deleteAuctionWithHistory } from "@/lib/auction-delete";
 
 const WINNER_SETTLEMENT_WINDOW_MS = 72 * 60 * 60 * 1000;
+
+export async function deleteAuctionAction(auctionId: string) {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "ADMIN")
+    return { success: false, error: "Unauthorized" };
+
+  if (!auctionId.trim())
+    return { success: false, error: "The auction could not be identified." };
+
+  try {
+    const deletedAuction = await prisma.$transaction(async (transaction) => {
+      const deleted = await deleteAuctionWithHistory(transaction, auctionId);
+      if (!deleted) return null;
+
+      await transaction.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: "AUCTION_DELETED",
+          module: "AUCTIONS",
+          entityType: "Auction",
+          entityId: deleted.auction.id,
+          previousValue: {
+            listingId: deleted.auction.listingId,
+            listingTitle: deleted.auction.listing.title,
+            status: deleted.auction.status,
+            deletedRecords: deleted.deletedRecords,
+          },
+        },
+      });
+
+      return deleted.auction;
+    });
+
+    if (!deletedAuction)
+      return { success: false, error: "Auction not found." };
+
+    revalidatePath("/admin");
+    revalidatePath("/seller");
+    revalidatePath("/buyer");
+    revalidatePath("/");
+    revalidatePath(`/auction/${auctionId}`);
+    return {
+      success: true,
+      message: `Auction for "${deletedAuction.listing.title}" deleted.`,
+    };
+  } catch (error) {
+    console.error("[admin] Failed to delete auction:", error);
+    return {
+      success: false,
+      error: "The auction could not be deleted. Refresh and try again.",
+    };
+  }
+}
 
 export async function updateAuctionStatusAction(formData: FormData) {
   const user = await getCurrentUser();

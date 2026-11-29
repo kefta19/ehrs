@@ -3,6 +3,7 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { deleteAuctionWithHistory } from "@/lib/auction-delete";
 
 export async function updateListingAction(
   listingId: string,
@@ -119,6 +120,100 @@ export async function deleteListingAction(listingId: string) {
 
   if (!listingId.trim()) {
     return { success: false, error: "The listing could not be identified." };
+  }
+
+  if (user.role === "ADMIN") {
+    try {
+      const deletedListing = await prisma.$transaction(async (transaction) => {
+        const listing = await transaction.listing.findUnique({
+          where: { id: listingId },
+          select: {
+            id: true,
+            sellerId: true,
+            title: true,
+            status: true,
+            auctions: { select: { id: true } },
+          },
+        });
+        if (!listing) return null;
+
+        const deletedAuctions = [];
+        for (const auction of listing.auctions) {
+          const deleted = await deleteAuctionWithHistory(
+            transaction,
+            auction.id,
+          );
+          if (!deleted) {
+            throw new Error(`Auction ${auction.id} disappeared during deletion.`);
+          }
+          deletedAuctions.push({
+            id: deleted.auction.id,
+            status: deleted.auction.status,
+            deletedRecords: deleted.deletedRecords,
+          });
+          await transaction.auditLog.create({
+            data: {
+              actorId: user.id,
+              action: "AUCTION_DELETED",
+              module: "AUCTIONS",
+              entityType: "Auction",
+              entityId: deleted.auction.id,
+              previousValue: {
+                listingId: listing.id,
+                listingTitle: listing.title,
+                status: deleted.auction.status,
+                deletedRecords: deleted.deletedRecords,
+              },
+            },
+          });
+        }
+
+        const deletedListingEntryFees =
+          await transaction.auctionEntryFee.deleteMany({
+            where: { listingId: listing.id },
+          });
+        await transaction.listing.delete({ where: { id: listing.id } });
+        await transaction.auditLog.create({
+          data: {
+            actorId: user.id,
+            action: "LISTING_DELETED",
+            module: "LISTINGS",
+            entityType: "Listing",
+            entityId: listing.id,
+            previousValue: {
+              title: listing.title,
+              status: listing.status,
+              sellerId: listing.sellerId,
+              auctions: deletedAuctions,
+              deletedListingEntryFees: deletedListingEntryFees.count,
+            },
+          },
+        });
+
+        return listing;
+      });
+
+      if (!deletedListing) {
+        return { success: false, error: "This listing no longer exists." };
+      }
+
+      revalidatePath("/admin");
+      revalidatePath("/provider");
+      revalidatePath("/seller");
+      revalidatePath("/buyer");
+      revalidatePath("/");
+
+      return {
+        success: true,
+        message: `Listing "${deletedListing.title}" and its auction records were deleted.`,
+      };
+    } catch (error) {
+      console.error("[listing] Failed to delete listing:", error);
+      return {
+        success: false,
+        error: "The listing could not be deleted. Refresh and try again.",
+      };
+    }
   }
 
   const listing = await prisma.listing.findUnique({

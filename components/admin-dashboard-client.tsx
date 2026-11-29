@@ -48,6 +48,7 @@ import { ThemeToggle } from "./theme-toggle";
 import {
   reviewListingAction,
   reviewAuctionWinnerAction,
+  deleteAuctionAction,
   updateAuctionStatusAction,
   updateTicketStatusAction,
   updateUserStatusAction,
@@ -2044,31 +2045,29 @@ export function AdminDashboardClient({
                         >
                           <Edit size={14} />
                         </button>
-                        {(l.auctions?.length ?? 0) === 0 &&
-                          (l.entryFees?.length ?? 0) === 0 && (
-                            <button
-                              disabled={isPending}
-                              onClick={() => {
-                                if (
-                                  !window.confirm(
-                                    `Delete "${l.title}"? This cannot be undone.`,
-                                  )
-                                ) {
-                                  return;
-                                }
-                                startTransition(async () => {
-                                  const result = await deleteListingAction(
-                                    l.id,
-                                  );
-                                  setActionMsg(result);
-                                  if (result.success) router.refresh();
-                                });
-                              }}
-                              className="rounded-lg border border-rose-200 px-3 py-1.5 font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                            >
-                              Delete
-                            </button>
-                          )}
+                        <button
+                          type="button"
+                          title="Delete listing"
+                          aria-label={`Delete ${l.title}`}
+                          disabled={isPending}
+                          onClick={() => {
+                            if (
+                              !window.confirm(
+                                `Permanently delete "${l.title}" and its auction, bid, registration, and payment records? This cannot be undone.`,
+                              )
+                            ) {
+                              return;
+                            }
+                            startTransition(async () => {
+                              const result = await deleteListingAction(l.id);
+                              setActionMsg(result);
+                              if (result.success) router.refresh();
+                            });
+                          }}
+                          className="rounded-lg border border-rose-200 p-2 text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          <Trash2 size={14} />
+                        </button>
                         <button
                           onClick={() => {
                             setReviewingListing(l);
@@ -2234,6 +2233,26 @@ export function AdminDashboardClient({
                               Suspend
                             </button>
                           )}
+                          <button
+                            onClick={() => {
+                              if (
+                                !window.confirm(
+                                  `Delete the ${a.status} auction for "${a.listing.title}"? This permanently removes its bids, registrations, and payment records and cannot be undone.`,
+                                )
+                              ) {
+                                return;
+                              }
+                              startTransition(async () => {
+                                const result = await deleteAuctionAction(a.id);
+                                setActionMsg(result);
+                                if (result.success) router.refresh();
+                              });
+                            }}
+                            disabled={isPending}
+                            className="text-rose-600 font-semibold hover:underline disabled:opacity-50"
+                          >
+                            Delete
+                          </button>
                         </td>
                       </tr>
                     ))}
