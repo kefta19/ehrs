@@ -50,6 +50,7 @@ import {
   type ExistingRegistration,
 } from "./entry-fee-payment-client";
 import { Pagination } from "./pagination";
+import { CountdownTimer } from "./countdown-timer";
 
 type DashboardUser = {
   id: string;
@@ -2117,64 +2118,71 @@ export function CustomerDashboardClient({
                           </div>
 
                           {/* Card Details */}
-                          <div className="p-5">
-                            <div className="text-xs font-medium text-blue-600 dark:text-blue-400">
-                              {auc.listing.category.name}
-                            </div>
-                            <h3 className="mt-1 font-bold text-slate-900 dark:text-white text-base leading-snug line-clamp-1">
-                              {auc.listing.title}
-                            </h3>
-
-                            <div className="mt-2 flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
-                              <MapPin
-                                size={13}
-                                className="text-slate-400 dark:text-slate-500"
-                              />
-                              <span>
-                                {auc.listing.city}
-                                {auc.listing.region
-                                  ? `, ${auc.listing.region}`
-                                  : ""}
+                          <div className="p-4 space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="font-bold text-slate-900 dark:text-white text-sm line-clamp-1 flex-1">
+                                {auc.listing.title}
+                              </h3>
+                              <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded">
+                                EA-{auc.id.slice(-6).toUpperCase()}
                               </span>
                             </div>
 
-                            {/* Features Pills */}
+                            <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                              <MapPin size={12} className="text-slate-400" />
+                              <span>
+                                {auc.listing.city}
+                                {auc.listing.region ? `, ${auc.listing.region}` : ""}
+                              </span>
+                            </div>
+
                             {auc.listing.features &&
                               auc.listing.features.length > 0 && (
-                                <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
-                                  {auc.listing.features
-                                    .slice(0, 3)
-                                    .map((f: string, i: number) => (
-                                      <span
-                                        key={i}
-                                        className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5"
-                                      >
-                                        {f}
-                                      </span>
-                                    ))}
+                                <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                                  {auc.listing.features.slice(0, 3).join(" • ")}
                                 </div>
                               )}
 
-                            {/* Price Area */}
-                            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-end justify-between">
-                              <div>
-                                <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
-                                  {isLive ? "Current Bid" : "Starting Price"}
-                                </span>
-                                <span className="text-lg font-bold text-slate-900 dark:text-white">
-                                  {currentBid.toLocaleString()} ETB
-                                </span>
-                              </div>
-                              <div className="text-right text-xs text-slate-500 dark:text-slate-400">
-                                <span className="block text-[10px] text-slate-400 dark:text-slate-500">
-                                  {isLive ? "Ends in" : "Starts in"}
-                                </span>
-                                <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                                  <Clock size={12} className="text-blue-500" />
-                                  {formatTimeLeft(
-                                    isLive ? auc.endAt : auc.startAt,
-                                  )}
-                                </span>
+                            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                              <div className="space-y-1.5 text-xs">
+                                <div className="grid grid-cols-2 gap-1">
+                                  <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                                    <span className="text-slate-500 dark:text-slate-400">Bidders:</span>
+                                    <span className="font-semibold text-slate-700 dark:text-slate-300">{auc.bids?.length || 0}</span>
+                                  </div>
+                                  <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                                    <span className="text-slate-500 dark:text-slate-400">Min Increment:</span>
+                                    <span className="font-semibold text-slate-700 dark:text-slate-300">{Number(auc.minBidIncrement).toLocaleString()} ETB</span>
+                                  </div>
+                                  <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                                    <span className="text-slate-500 dark:text-slate-400">Max Increment:</span>
+                                    <span className="font-semibold text-slate-700 dark:text-slate-300">500,000 ETB</span>
+                                  </div>
+                                  <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                                    <span className="text-slate-500 dark:text-slate-400">Initial Price:</span>
+                                    <span className="font-semibold text-slate-700 dark:text-slate-300">{Number(auc.startingPrice).toLocaleString()} ETB</span>
+                                  </div>
+                                </div>
+                                <div className="flex justify-between bg-slate-100 dark:bg-slate-800 px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700">
+                                  <span className="text-slate-500 dark:text-slate-400">Remaining Time:</span>
+                                  <CountdownTimer endTime={new Date(auc.endAt)} className="font-semibold text-slate-700 dark:text-slate-300" />
+                                </div>
+                                <div className="flex justify-between bg-slate-100 dark:bg-slate-800 px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700">
+                                  <span className="text-slate-500 dark:text-slate-400">End Date:</span>
+                                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                                    {new Date(auc.endAt).toLocaleTimeString("en-US", {
+                                      hour: "numeric",
+                                      minute: "2-digit",
+                                      hour12: true,
+                                    })}
+                                    ,{" "}
+                                    {new Date(auc.endAt).toLocaleDateString("en-US", {
+                                      month: "short",
+                                      day: "numeric",
+                                      year: "numeric",
+                                    })}
+                                  </span>
+                                </div>
                               </div>
                             </div>
                           </div>

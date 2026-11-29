@@ -48,6 +48,7 @@ import {
 } from "@/app/actions/buyer";
 import { ListingWizard } from "./listing-wizard";
 import { Pagination } from "./pagination";
+import { CountdownTimer } from "./countdown-timer";
 import {
   auctionStatusMeta,
   listingStatusMeta,
@@ -852,49 +853,88 @@ export function ProviderDashboardClient({
                   {activeAuctions.map((auc) => (
                     <div
                       key={auc.id}
-                      className="flex flex-col justify-between rounded-xl border border-slate-100 p-4 hover:border-slate-200 bg-slate-50/50"
+                      className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm transition-all hover:shadow-md"
                     >
-                      <div className="flex items-start gap-4">
+                      <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
                         <img
                           src={
                             auc.listing?.images?.[0]?.url ||
-                            "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=300&q=80"
+                            "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=800&q=80"
                           }
                           alt={auc.listing?.title}
-                          className="h-16 w-24 rounded-lg object-cover"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                         />
-                        <div>
-                          <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                            LIVE
-                          </span>
-                          <h4 className="font-bold text-slate-900 text-sm mt-1">
-                            {auc.listing?.title}
-                          </h4>
-                          <span className="text-xs text-slate-500">
-                            {auc.listing?.city} • {auc.listing?.category?.name}
+                        <div className="absolute left-3 top-3">
+                          <span className="flex items-center gap-1.5 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow">
+                            <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+                            Live Auction
                           </span>
                         </div>
                       </div>
 
-                      <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between text-xs">
-                        <div>
-                          <span className="text-slate-400 block">
-                            Current High Bid
-                          </span>
-                          <span className="text-base font-bold text-slate-900">
-                            {Number(
-                              auc.currentHighestBid || auc.startingPrice,
-                            ).toLocaleString()}{" "}
-                            ETB
+                      <div className="p-4 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="font-bold text-slate-900 dark:text-white text-sm line-clamp-1 flex-1">
+                            {auc.listing?.title}
+                          </h3>
+                          <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded">
+                            EA-{auc.id.slice(-6).toUpperCase()}
                           </span>
                         </div>
-                        <div className="text-right">
-                          <span className="text-slate-400 block">
-                            Bids Received
+
+                        <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          <MapPin size={12} className="text-slate-400" />
+                          <span>
+                            {auc.listing?.city}
+                            {auc.listing?.region ? `, ${auc.listing.region}` : ""}
                           </span>
-                          <span className="font-semibold text-blue-600">
-                            {auc.bids?.length || 0} bids
-                          </span>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <div className="space-y-1.5 text-xs">
+                            <div className="grid grid-cols-2 gap-1">
+                              <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                                <span className="text-slate-500 dark:text-slate-400">Bidders:</span>
+                                <span className="font-semibold text-slate-700 dark:text-slate-300">{auc.bids?.length || 0}</span>
+                              </div>
+                              <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                                <span className="text-slate-500 dark:text-slate-400">Min Increment:</span>
+                                <span className="font-semibold text-slate-700 dark:text-slate-300">{Number(auc.minBidIncrement).toLocaleString()} ETB</span>
+                              </div>
+                              <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                                <span className="text-slate-500 dark:text-slate-400">Max Increment:</span>
+                                <span className="font-semibold text-slate-700 dark:text-slate-300">500,000 ETB</span>
+                              </div>
+                              <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                                <span className="text-slate-500 dark:text-slate-400">Initial Price:</span>
+                                <span className="font-semibold text-slate-700 dark:text-slate-300">{Number(auc.startingPrice).toLocaleString()} ETB</span>
+                              </div>
+                            </div>
+                            <div className="flex justify-between bg-slate-100 dark:bg-slate-800 px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700">
+                              <span className="text-slate-500 dark:text-slate-400">Remaining Time:</span>
+                              {auc.endAt ? (
+                                <CountdownTimer endTime={new Date(auc.endAt)} className="font-semibold text-slate-700 dark:text-slate-300" />
+                              ) : (
+                                <span>—</span>
+                              )}
+                            </div>
+                            <div className="flex justify-between bg-slate-100 dark:bg-slate-800 px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700">
+                              <span className="text-slate-500 dark:text-slate-400">End Date:</span>
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                                {auc.endAt
+                                  ? `${new Date(auc.endAt).toLocaleTimeString("en-US", {
+                                      hour: "numeric",
+                                      minute: "2-digit",
+                                      hour12: true,
+                                    })}, ${new Date(auc.endAt).toLocaleDateString("en-US", {
+                                      month: "short",
+                                      day: "numeric",
+                                      year: "numeric",
+                                    })}`
+                                  : "—"}
+                              </span>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>

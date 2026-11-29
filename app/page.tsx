@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { HomeHeader } from "@/components/home-header";
 import { HomeAuctionImageCarousel } from "@/components/home-auction-image-carousel";
 import { ETHomeLogo } from "@/components/ethome-brand";
+import { CountdownTimer } from "@/components/countdown-timer";
 import { syncAuctionStatuses } from "@/lib/auction-lifecycle";
 import styles from "./home.module.css";
 import {
@@ -28,6 +29,10 @@ import {
   Package,
   Users,
   TrendingUp,
+  Tag,
+  ArrowUp,
+  DollarSign,
+  Calendar,
 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +66,10 @@ export default async function HomePage() {
         endAt: true,
         startingPrice: true,
         currentHighestBid: true,
+        minBidIncrement: true,
+        _count: {
+          select: { bids: true },
+        },
         listing: {
           select: {
             title: true,
@@ -407,9 +416,10 @@ export default async function HomePage() {
               );
 
               return (
-                <div
+                <Link
                   key={auc.id}
-                  className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs hover:shadow-md transition-all"
+                  href={`/auction/${auc.id}`}
+                  className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs hover:shadow-md transition-all hover:border-blue-300 dark:hover:border-blue-700"
                 >
                   <div>
                     {/* Thumbnail + Badge */}
@@ -441,9 +451,14 @@ export default async function HomePage() {
 
                     {/* Card Content */}
                     <div className="p-4 space-y-2">
-                      <h3 className="font-bold text-slate-900 dark:text-white text-sm line-clamp-1">
-                        {auc.listing.title}
-                      </h3>
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-bold text-slate-900 dark:text-white text-sm line-clamp-1 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors flex-1">
+                          {auc.listing.title}
+                        </h3>
+                        <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded">
+                          EA-{auc.id.slice(-6).toUpperCase()}
+                        </span>
+                      </div>
 
                       <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
                         <MapPin size={12} className="text-slate-400" />
@@ -460,22 +475,50 @@ export default async function HomePage() {
                           </div>
                         )}
 
-                      <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-end justify-between">
-                        <div>
-                          <span className="text-[10px] text-slate-400 dark:text-slate-500 block">
-                            {isLive ? "Current Bid" : "Starting Price"}
-                          </span>
-                          <span className="text-base font-bold text-slate-900 dark:text-white">
-                            {currentBid.toLocaleString()} ETB
-                          </span>
-                        </div>
-                        <div className="text-right text-[11px] text-slate-500 dark:text-slate-400">
-                          <span className="block text-[10px] text-slate-400 dark:text-slate-500">
-                            {isLive ? "Ends in" : "Starts in"}
-                          </span>
-                          <span className="font-semibold text-slate-700 dark:text-slate-300">
-                            {formatTimeLeft(isLive ? auc.endAt : auc.startAt)}
-                          </span>
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <div className="space-y-1.5 text-xs">
+                          <div className="grid grid-cols-2 gap-1">
+                            <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                              <span className="text-slate-500 dark:text-slate-400">Bidders:</span>
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">{auc._count.bids}</span>
+                            </div>
+                            <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                              <span className="text-slate-500 dark:text-slate-400">Lot No.:</span>
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">EA-{auc.id.slice(-4).toUpperCase()}</span>
+                            </div>
+                            <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                              <span className="text-slate-500 dark:text-slate-400">Min Increment:</span>
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">{Number(auc.minBidIncrement).toLocaleString()} ETB</span>
+                            </div>
+                            <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                              <span className="text-slate-500 dark:text-slate-400">Max Increment:</span>
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">500,000 ETB</span>
+                            </div>
+                            <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                              <span className="text-slate-500 dark:text-slate-400">Initial Price:</span>
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">{Number(auc.startingPrice).toLocaleString()} ETB</span>
+                            </div>
+                          </div>
+                          <div className="flex justify-between bg-slate-100 dark:bg-slate-800 px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700">
+                            <span className="text-slate-500 dark:text-slate-400">Remaining Time:</span>
+                            <CountdownTimer endTime={auc.endAt} className="font-semibold text-slate-700 dark:text-slate-300" />
+                          </div>
+                          <div className="flex justify-between bg-slate-100 dark:bg-slate-800 px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700">
+                            <span className="text-slate-500 dark:text-slate-400">End Date:</span>
+                            <span className="font-semibold text-slate-700 dark:text-slate-300">
+                              {new Date(auc.endAt).toLocaleTimeString("en-US", {
+                                hour: "numeric",
+                                minute: "2-digit",
+                                hour12: true,
+                              })}
+                              ,{" "}
+                              {new Date(auc.endAt).toLocaleDateString("en-US", {
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                              })}
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -483,31 +526,16 @@ export default async function HomePage() {
 
                   <div className="p-4 pt-0">
                     {isLive ? (
-                      user ? (
-                        <Link
-                          href={`/auction/${auc.id}`}
-                          className="flex w-full items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow hover:bg-blue-700 transition-colors"
-                        >
-                          Place Bid
-                        </Link>
-                      ) : (
-                        <Link
-                          href={`/login?redirect=/auction/${auc.id}`}
-                          className="flex w-full items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow hover:bg-blue-700 transition-colors"
-                        >
-                          Place Bid
-                        </Link>
-                      )
+                      <div className="flex w-full items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow group-hover:bg-blue-700 transition-colors">
+                        Place Bid
+                      </div>
                     ) : (
-                      <Link
-                        href={`/auction/${auc.id}`}
-                        className="flex w-full items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 px-4 py-2.5 text-xs font-semibold shadow transition-colors"
-                      >
+                      <div className="flex w-full items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 group-hover:bg-blue-100 dark:group-hover:bg-blue-900/60 px-4 py-2.5 text-xs font-semibold shadow transition-colors">
                         View Details
-                      </Link>
+                      </div>
                     )}
                   </div>
-                </div>
+                </Link>
               );
             })}
           </div>
