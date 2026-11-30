@@ -113,6 +113,10 @@ export function AuctionDetailClient({
   const [inquiryMessage, setInquiryMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [bidsPage, setBidsPage] = useState(1);
   const [bidsPageSize, setBidsPageSize] = useState(10);
+  const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(
+    auction.listing.images[0]?.id ?? null,
+  );
   const [liveBids, setLiveBids] = useState<LiveReverseBid[]>([]);
   const [liveCurrentBid, setLiveCurrentBid] = useState<string | null>(null);
   const [liveEndAt, setLiveEndAt] = useState<string | null>(null);
@@ -276,26 +280,29 @@ export function AuctionDetailClient({
       ? currentBid +
         (auction.type === "REVERSE" ? -minBidIncrement : minBidIncrement)
       : startingPrice;
+  const selectedImage =
+    auction.listing.images.find((image) => image.id === selectedImageId) ??
+    auction.listing.images[0];
 
   return (
-    <div className="min-h-screen bg-background text-foreground transition-colors">
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <header className="mb-8 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+    <div className="min-h-screen bg-gradient-to-b from-slate-50 via-slate-50 to-blue-50/50 text-foreground transition-colors dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
+      <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
+        <header className="mb-5 rounded-3xl border border-blue-100/80 bg-gradient-to-br from-white via-white to-blue-50/70 p-6 shadow-lg shadow-slate-200/50 dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-blue-950/30 dark:shadow-black/20 sm:p-8">
           <div className="flex items-start justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
-              <span className={`rounded-full px-3 py-1 text-xs font-bold ${
+              <span className={`rounded-full px-3 py-1 text-xs font-bold ring-1 ring-inset ring-black/5 ${
                 isActive ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : isScheduled ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
               }`}>
                 {auction.status}
               </span>
-              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-600 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700">
                 {auction.listing.category.name}
               </span>
-              <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+              <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-100 dark:bg-indigo-950 dark:text-indigo-300 dark:ring-indigo-900">
                 {auction.type === "REVERSE" ? "Reverse auction" : "Forward auction"}
               </span>
               {auction.listing.seller.sellerProfile?.status === "APPROVED" && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800 dark:bg-teal-950 dark:text-teal-300">
+                <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800 ring-1 ring-teal-100 dark:bg-teal-950 dark:text-teal-300 dark:ring-teal-900">
                   <BadgeCheck size={14} /> Seller verified
                 </span>
               )}
@@ -306,7 +313,7 @@ export function AuctionDetailClient({
                 onClick={() => router.push("/buyer?tab=browse")}
                 aria-label="Close auction details and return to browse"
                 title="Close details"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white/80 text-slate-500 shadow-sm transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:border-blue-800 dark:hover:bg-blue-950 dark:hover:text-blue-300"
               >
                 <X size={18} />
               </button>
@@ -315,7 +322,7 @@ export function AuctionDetailClient({
           <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white sm:text-4xl">
             {auction.listing.title}
           </h1>
-          <p className="mt-3 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+          <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/80 px-3 py-1.5 text-sm text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800/80 dark:text-slate-300 dark:ring-slate-700">
             <MapPin size={16} className="shrink-0 text-blue-600" />
             {auction.listing.city}, {auction.listing.region}, {auction.listing.country}
           </p>
@@ -363,26 +370,54 @@ export function AuctionDetailClient({
           ) : null}
         </header>
 
-        <div className="grid gap-8 lg:grid-cols-3">
+        <div className="grid gap-6 lg:grid-cols-3">
           {/* Main Content */}
-          <div className="space-y-6 lg:col-span-2">
-            <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <div className="space-y-5 lg:col-span-2">
+            <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm shadow-slate-200/40 transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/10 sm:p-5">
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">Listing photos</h2>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">Gallery</p>
+                  <h2 className="mt-1 text-lg font-bold text-slate-900 dark:text-white">Listing photos</h2>
+                </div>
                 {auction.listing.images.length > 1 && (
-                  <span className="text-xs text-slate-500 dark:text-slate-400">Scroll to see all photos</span>
+                  <span className="rounded-full bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                    {auction.listing.images.length} photos
+                  </span>
                 )}
               </div>
               {auction.listing.images.length > 0 ? (
-                <div className="-mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-3">
-                  {auction.listing.images.map((image) => (
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_112px]">
+                  <a
+                    href={selectedImage?.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group relative block h-64 overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-800 sm:h-[25rem]"
+                    aria-label={`Open full-size photo of ${auction.listing.title}`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={selectedImage?.url}
+                      alt={`${auction.listing.title} photo`}
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <span className="absolute inset-x-4 bottom-4 flex items-center justify-between rounded-xl bg-slate-950/65 px-3 py-2 text-xs font-semibold text-white backdrop-blur-sm">
+                      <span>View full image</span>
+                      <span>{Math.max(1, auction.listing.images.findIndex((image) => image.id === selectedImage?.id) + 1)} / {auction.listing.images.length}</span>
+                    </span>
+                  </a>
+                  <div className="flex gap-2 overflow-x-auto sm:flex-col sm:overflow-y-auto">
+                    {auction.listing.images.map((image, index) => (
                     <a
                       key={image.id}
                       href={image.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="group relative h-64 w-[85%] shrink-0 snap-center overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-800 sm:h-80 sm:w-[72%]"
-                      aria-label={`Open full-size photo of ${auction.listing.title}`}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        setSelectedImageId(image.id);
+                      }}
+                      className={`group relative h-20 w-24 shrink-0 overflow-hidden rounded-xl bg-slate-100 ring-2 transition dark:bg-slate-800 sm:h-24 sm:w-full ${selectedImage?.id === image.id ? "ring-blue-500" : "ring-transparent hover:ring-blue-200 dark:hover:ring-blue-800"}`}
+                      aria-label={`Show photo ${index + 1} of ${auction.listing.title}`}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -390,11 +425,9 @@ export function AuctionDetailClient({
                         alt={`${auction.listing.title} photo`}
                         className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                       />
-                      <span className="absolute bottom-3 right-3 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-semibold text-white">
-                        Open full image
-                      </span>
                     </a>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               ) : (
                 <div className="rounded-2xl bg-slate-50 py-16 text-center text-sm text-slate-500 dark:bg-slate-800 dark:text-slate-400">
@@ -403,24 +436,34 @@ export function AuctionDetailClient({
               )}
             </section>
 
-            <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-200/40 transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/10 sm:p-6">
               <h2 className="text-xl font-bold text-slate-900 dark:text-white">Full listing description</h2>
-              <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-slate-700 dark:text-slate-300">
+              <p className={`mt-4 whitespace-pre-wrap text-sm leading-7 text-slate-700 dark:text-slate-300 ${isDescriptionExpanded ? "" : "line-clamp-3"}`}>
                 {auction.listing.description}
               </p>
+              {auction.listing.description.length > 180 && (
+                <button
+                  type="button"
+                  onClick={() => setIsDescriptionExpanded((expanded) => !expanded)}
+                  aria-expanded={isDescriptionExpanded}
+                  className="mt-2 text-sm font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+                >
+                  {isDescriptionExpanded ? "Show less" : "Show more"}
+                </button>
+              )}
               {auction.listing.videoUrl && (
                 <a
                   href={auction.listing.videoUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+                    className="mt-5 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-600/25"
                 >
                   <Video size={17} /> Open listing video
                 </a>
               )}
             </section>
 
-            <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-200/40 transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/10 sm:p-6">
               <h2 className="text-xl font-bold text-slate-900 dark:text-white">Asset information</h2>
               <dl className="mt-5 grid gap-4 sm:grid-cols-2">
                 <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800">
@@ -466,7 +509,7 @@ export function AuctionDetailClient({
               )}
             </section>
 
-            <section className="rounded-3xl border border-blue-100 bg-blue-50/70 p-5 dark:border-blue-900 dark:bg-blue-950/30">
+            <section className="rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-5 shadow-sm dark:border-blue-900 dark:from-blue-950/50 dark:to-slate-900">
               <div className="flex items-start gap-3">
                 <ShieldCheck className="mt-0.5 shrink-0 text-blue-700 dark:text-blue-300" size={20} />
                 <div>
@@ -478,7 +521,7 @@ export function AuctionDetailClient({
               </div>
             </section>
 
-            <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-200/40 transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/10 sm:p-6">
               <h2 className="text-xl font-bold text-slate-900 dark:text-white">
                 {auction.type === "REVERSE" ? "Reverse bid history" : "Bid history"}
               </h2>
@@ -517,7 +560,7 @@ export function AuctionDetailClient({
               )}
             </section>
             {auction.type === "REVERSE" && (
-              <section className="rounded-3xl border border-indigo-200 bg-indigo-50/60 p-6 shadow-sm dark:border-indigo-900 dark:bg-indigo-950/20">
+              <section className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-5 shadow-sm dark:border-indigo-900 dark:from-indigo-950/40 dark:to-slate-900 sm:p-6">
                 <h2 className="text-xl font-bold text-slate-900 dark:text-white">
                   Live reverse bids
                 </h2>
@@ -560,37 +603,41 @@ export function AuctionDetailClient({
           </div>
 
           {/* Sidebar */}
-          <div className="space-y-6">
-            <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Auction overview</h2>
+          <div className="space-y-5 lg:sticky lg:top-6 lg:self-start">
+            <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/10">
+              <div className="border-b border-slate-100 bg-gradient-to-r from-blue-50 to-white px-5 py-4 dark:border-slate-800 dark:from-blue-950/50 dark:to-slate-900 sm:px-6">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">Live auction</p>
+                <h2 className="mt-1 text-lg font-bold text-slate-900 dark:text-white">Auction overview</h2>
+              </div>
+              <div className="p-5 sm:p-6">
               <dl className="mt-4 space-y-4">
                 <div className="flex items-start gap-3">
-                  <DollarSign size={18} className="mt-0.5 text-blue-600" />
-                  <div>
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"><DollarSign size={18} /></div>
+                  <div className="min-w-0">
                     <dt className="text-xs text-slate-500">
                       Current {auction.type === "REVERSE" ? "lowest" : "highest"} bid
                     </dt>
-                    <dd className="font-bold text-slate-900 dark:text-white">
+                    <dd className="mt-0.5 text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
                       {currentBid > 0 ? `${currentBid.toLocaleString()} ETB` : `${startingPrice.toLocaleString()} ETB starting`}
                     </dd>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <DollarSign size={18} className="mt-0.5 text-blue-600" />
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"><DollarSign size={18} /></div>
                   <div>
                     <dt className="text-xs text-slate-500">Minimum increment</dt>
                     <dd className="font-semibold text-slate-800 dark:text-slate-200">{minBidIncrement.toLocaleString()} ETB</dd>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <Calendar size={18} className="mt-0.5 text-blue-600" />
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"><Calendar size={18} /></div>
                   <div>
                     <dt className="text-xs text-slate-500">Auction starts</dt>
                     <dd className="text-sm font-medium text-slate-800 dark:text-slate-200">{formatTime(auction.startAt)}</dd>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <Clock size={18} className="mt-0.5 text-blue-600" />
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"><Clock size={18} /></div>
                   <div>
                     <dt className="text-xs text-slate-500">Auction ends</dt>
                     <dd className="text-sm font-medium text-slate-800 dark:text-slate-200">
@@ -599,11 +646,12 @@ export function AuctionDetailClient({
                   </div>
                 </div>
               </dl>
+              </div>
             </section>
 
             {/* Entrance Fee */}
             {!hasPaidEntranceFee && (
-              <div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 dark:border-amber-900 dark:bg-amber-950/30">
+              <div className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-5 shadow-sm dark:border-amber-900 dark:from-amber-950/40 dark:to-slate-900 sm:p-6">
                 <h2 className="mb-2 flex items-center gap-2 text-lg font-bold text-amber-900 dark:text-amber-200">
                   <Lock className="h-5 w-5" />
                   Participation requirements
@@ -629,7 +677,7 @@ export function AuctionDetailClient({
                     )}
                     <button
                       onClick={handlePayEntranceFee}
-                      className="w-full rounded-xl bg-amber-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-amber-700"
+                      className="w-full rounded-xl bg-gradient-to-r from-amber-600 to-orange-500 px-4 py-3 text-sm font-semibold text-white shadow-md shadow-amber-600/20 transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-amber-600/25"
                     >
                       {entranceFee?.status === "REJECTED" ? "Resubmit Payment Proof" : "Pay Entrance Fee"}
                     </button>
@@ -640,7 +688,7 @@ export function AuctionDetailClient({
 
             {/* Seller Contact - Only shown if authenticated and paid entrance fee */}
             {user?.role === "BUYER" && hasPaidEntranceFee && (
-              <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/10 sm:p-6">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-bold text-slate-900 dark:text-white">Contact the seller</h2>
@@ -708,7 +756,7 @@ export function AuctionDetailClient({
                   <button
                     type="submit"
                     disabled={isSendingInquiry}
-                    className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
+                    className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-4 py-3 text-sm font-semibold text-white shadow-md shadow-blue-600/20 transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-600/25 disabled:cursor-wait disabled:opacity-60"
                   >
                     {isSendingInquiry ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
                     {isSendingInquiry ? "Sending inquiry..." : "Send inquiry"}
@@ -731,7 +779,7 @@ export function AuctionDetailClient({
 
             {/* Place Bid Form */}
             {user?.role === "BUYER" && hasPaidEntranceFee && isActive && !hasEnded && (
-              <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/10 sm:p-6">
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">
                   {currentBid > 0
                     ? auction.type === "REVERSE"
@@ -765,7 +813,7 @@ export function AuctionDetailClient({
                   </div>
                   <button
                     type="submit"
-                    className="w-full rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                    className="w-full rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-4 py-3 font-semibold text-white shadow-md shadow-blue-600/20 transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-600/25 disabled:opacity-50"
                     disabled={isPlacingBid}
                   >
                     {isPlacingBid ? (
@@ -788,19 +836,6 @@ export function AuctionDetailClient({
               </section>
             )}
 
-            {!user && (
-              <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                <p className="mb-4 text-sm leading-6 text-slate-600 dark:text-slate-300">
-                  Sign in and complete the auction participation requirements to contact the seller or place a bid.
-                </p>
-                <button
-                  className="w-full rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700"
-                  onClick={() => router.push(`/login?redirect=/auction/${auction.id}`)}
-                >
-                  Sign In
-                </button>
-              </div>
-            )}
           </div>
         </div>
       </div>
