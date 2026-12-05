@@ -52,6 +52,7 @@ import {
 import { Pagination } from "./pagination";
 import { CountdownTimer } from "./countdown-timer";
 import { AuctionNoticeRules } from "./auction-notice-rules";
+import { ExpandableDescription } from "./expandable-description";
 
 type DashboardUser = {
   id: string;
@@ -1174,10 +1175,12 @@ export function CustomerDashboardClient({
                         </p>
                       </div>
                     </div>
-                    <p className="mt-5 whitespace-pre-wrap text-sm leading-7 text-slate-600 dark:text-slate-300">
-                      {previewAuction.listing.description ||
-                        "No description was provided for this listing."}
-                    </p>
+                    <div className="mt-5">
+                      <ExpandableDescription
+                        text={previewAuction.listing.description || ""}
+                        textClassName="whitespace-pre-wrap text-sm leading-7 text-slate-600 dark:text-slate-300"
+                      />
+                    </div>
 
                     <AuctionNoticeRules headingLevel="h4" />
 

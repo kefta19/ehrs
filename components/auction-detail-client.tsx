@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { CountdownTimer } from "@/components/countdown-timer";
 import { AuctionNoticeRules } from "@/components/auction-notice-rules";
+import { ExpandableDescription } from "@/components/expandable-description";
 import { submitAuctionInquiryAction } from "@/app/actions/buyer";
 import { isSocialVideoPostUrl } from "@/lib/social-video-url";
 import styles from "./auction-detail.module.css";
@@ -201,10 +202,6 @@ export function AuctionDetailClient({
   const [inquiryText, setInquiryText] = useState("");
   const [isSendingInquiry, setIsSendingInquiry] = useState(false);
   const [inquiryMessage, setInquiryMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
-  const [descriptionHeight, setDescriptionHeight] = useState(0);
-  const [hasLongDescription, setHasLongDescription] = useState(false);
-  const descriptionRef = useRef<HTMLParagraphElement>(null);
   const [selectedImageId, setSelectedImageId] = useState(auction.listing.images[0]?.id ?? null);
   const [isViewerOpen, setIsViewerOpen] = useState(false);
   const [liveBids, setLiveBids] = useState<LiveReverseBid[]>([]);
@@ -224,22 +221,6 @@ export function AuctionDetailClient({
       return images[nextIndex].id;
     });
   }, [auction.listing.images]);
-
-  useEffect(() => {
-    const paragraph = descriptionRef.current;
-    if (!paragraph) return;
-
-    const measure = () => {
-      const lineHeight = Number.parseFloat(window.getComputedStyle(paragraph).lineHeight) || 27;
-      const contentHeight = paragraph.scrollHeight;
-      setDescriptionHeight(contentHeight);
-      setHasLongDescription(contentHeight > lineHeight * 3 + 2);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(paragraph);
-    return () => observer.disconnect();
-  }, [auction.listing.description]);
 
   useEffect(() => {
     if (!isViewerOpen) return;
@@ -563,23 +544,11 @@ export function AuctionDetailClient({
               <div className={styles.sectionHeading}>
                 <div><span className={styles.sectionIcon}><FileCheck2 size={16} /></span><div><h2>About this listing</h2><p>Seller description and key details</p></div></div>
               </div>
-              <div
-                className={styles.descriptionClip}
-                style={{ maxHeight: isDescriptionExpanded ? `${descriptionHeight + 4}px` : undefined }}
-                data-expanded={isDescriptionExpanded}
-              >
-                <p ref={descriptionRef} className={styles.descriptionText}>{auction.listing.description}</p>
-              </div>
-              {hasLongDescription && (
-                <button
-                  type="button"
-                  onClick={() => setIsDescriptionExpanded((expanded) => !expanded)}
-                  aria-expanded={isDescriptionExpanded}
-                  className={styles.textButton}
-                >
-                  {isDescriptionExpanded ? "Show less" : "Show more"}
-                </button>
-              )}
+              <ExpandableDescription
+                text={auction.listing.description}
+                textClassName={styles.descriptionText}
+                buttonClassName={styles.textButton}
+              />
               <AuctionNoticeRules headingLevel="h3" />
               {auction.listing.features.length > 0 && (
                 <div className={styles.features}>
