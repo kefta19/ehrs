@@ -97,7 +97,8 @@ export default async function AuctionDetailPage({
       },
       bids: {
         where: { status: "APPROVED" },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        orderBy: [{ amount: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+        take: 10,
         select: {
           id: true,
           amount: true,

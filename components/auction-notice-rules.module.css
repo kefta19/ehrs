@@ -1,0 +1,314 @@
+.noticeBox {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid #d7e2f5;
+  border-left: 4px solid #163db5;
+  border-radius: 12px;
+  background: #f8faff;
+}
+
+.noticeHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e2eaf7;
+}
+
+.noticeTitleGroup {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.noticeIcon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 8px;
+  background: #e6edfc;
+  color: #163db5;
+}
+
+.noticeHeading {
+  margin: 0;
+  color: #172338;
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.noticeSubtitle {
+  margin: 3px 0 0;
+  color: #5a6981;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.noticeControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.noticeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid #bfd1f5;
+  border-radius: 999px;
+  background: #edf3ff;
+  color: #153fb5;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.toggleAllButton {
+  padding: 4px 10px;
+  border: 1px solid #d4dfef;
+  border-radius: 7px;
+  background: #fff;
+  color: #2f4364;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 650;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.toggleAllButton:hover {
+  border-color: #aac0eb;
+  background: #f2f6ff;
+  color: #153fb5;
+}
+
+.noticeIntro {
+  margin: 12px 0;
+  color: #465770;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.articlesList {
+  display: grid;
+  gap: 8px;
+}
+
+.articleDetails {
+  border: 1px solid #e1e8f3;
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.articleSummary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  color: #1d2c44;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  user-select: none;
+  transition: background 150ms ease;
+}
+
+.articleSummary::-webkit-details-marker {
+  display: none;
+}
+
+.articleSummary:hover {
+  background: #f4f7fc;
+}
+
+.chevron {
+  flex: 0 0 auto;
+  color: #163db5;
+  transform: rotate(-90deg);
+}
+
+.articleDetails[open] > .articleSummary .chevron {
+  transform: rotate(0deg);
+}
+
+.articleTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #edf2fc;
+  color: #1741b2;
+  font-size: 10px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.articleBody {
+  padding: 0 14px 12px 34px;
+  color: #4a5a73;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.articleLead {
+  margin: 2px 0 6px;
+  color: #36455d;
+  font-weight: 600;
+}
+
+.ruleList {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 5px;
+}
+
+.ruleListAlpha {
+  list-style-type: lower-alpha;
+}
+
+.ruleListNumbered {
+  list-style-type: decimal;
+}
+
+.ruleList li::marker {
+  color: #163db5;
+  font-weight: 700;
+}
+
+.articleDetails::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.articleDetails:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chevron {
+    transition: transform 0.2s ease;
+  }
+
+  .articleDetails::details-content {
+    transition: block-size, content-visibility, display;
+    transition-duration: 0.25s;
+    transition-timing-function: ease-in-out;
+    transition-behavior: allow-discrete;
+  }
+}
+
+:global(html[data-theme="dark"]) .noticeBox,
+:global(html[data-theme="midnight"]) .noticeBox {
+  border-color: #2d3e5a;
+  border-left-color: #4b7cf3;
+  background: #162235;
+}
+
+:global(html[data-theme="dark"]) .noticeHeader,
+:global(html[data-theme="midnight"]) .noticeHeader {
+  border-bottom-color: #27364e;
+}
+
+:global(html[data-theme="dark"]) .noticeIcon,
+:global(html[data-theme="midnight"]) .noticeIcon {
+  background: #1f3254;
+  color: #7ca5ff;
+}
+
+:global(html[data-theme="dark"]) .noticeHeading,
+:global(html[data-theme="dark"]) .articleSummary,
+:global(html[data-theme="dark"]) .articleLead,
+:global(html[data-theme="midnight"]) .noticeHeading,
+:global(html[data-theme="midnight"]) .articleSummary,
+:global(html[data-theme="midnight"]) .articleLead {
+  color: #edf2fa;
+}
+
+:global(html[data-theme="dark"]) .noticeSubtitle,
+:global(html[data-theme="dark"]) .noticeIntro,
+:global(html[data-theme="dark"]) .articleBody,
+:global(html[data-theme="midnight"]) .noticeSubtitle,
+:global(html[data-theme="midnight"]) .noticeIntro,
+:global(html[data-theme="midnight"]) .articleBody {
+  color: #b7c4d8;
+}
+
+:global(html[data-theme="dark"]) .noticeBadge,
+:global(html[data-theme="dark"]) .articleTag,
+:global(html[data-theme="midnight"]) .noticeBadge,
+:global(html[data-theme="midnight"]) .articleTag {
+  border-color: #354c73;
+  background: #1c2d48;
+  color: #8cb2ff;
+}
+
+:global(html[data-theme="dark"]) .toggleAllButton,
+:global(html[data-theme="dark"]) .articleDetails,
+:global(html[data-theme="midnight"]) .toggleAllButton,
+:global(html[data-theme="midnight"]) .articleDetails {
+  border-color: #2a3951;
+  background: #111b2a;
+  color: #cbd5e6;
+}
+
+:global(html[data-theme="dark"]) .articleSummary:hover,
+:global(html[data-theme="dark"]) .toggleAllButton:hover,
+:global(html[data-theme="midnight"]) .articleSummary:hover,
+:global(html[data-theme="midnight"]) .toggleAllButton:hover {
+  background: #1a283d;
+  color: #eef3fb;
+}
+
+:global(html[data-theme="dark"]) .chevron,
+:global(html[data-theme="dark"]) .ruleList li::marker,
+:global(html[data-theme="midnight"]) .chevron,
+:global(html[data-theme="midnight"]) .ruleList li::marker {
+  color: #7ca5ff;
+}
+
+:global(html[data-theme="warm"]) .noticeBox {
+  border-color: #dfd2be;
+  border-left-color: #9e5d1f;
+  background: #fbf6ed;
+}
+
+:global(html[data-theme="warm"]) .noticeHeader {
+  border-bottom-color: #e8dccb;
+}
+
+:global(html[data-theme="warm"]) .noticeIcon {
+  background: #f3e4ce;
+  color: #8f5117;
+}
+
+:global(html[data-theme="warm"]) .noticeBadge,
+:global(html[data-theme="warm"]) .articleTag {
+  border-color: #dfc8a8;
+  background: #f5ead9;
+  color: #8a4c13;
+}
+
+:global(html[data-theme="warm"]) .articleDetails,
+:global(html[data-theme="warm"]) .toggleAllButton {
+  border-color: #e4d8c6;
+  background: #fffdf9;
+}
+
+:global(html[data-theme="warm"]) .chevron,
+:global(html[data-theme="warm"]) .ruleList li::marker {
+  color: #8f5117;
+}

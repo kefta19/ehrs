@@ -46,6 +46,10 @@
   --text-9xl: 8rem;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 html[data-theme="dark"],
 html.dark:not(.theme-midnight) {
   --background: #090d16 !important;

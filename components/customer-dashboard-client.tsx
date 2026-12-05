@@ -51,6 +51,7 @@ import {
 } from "./entry-fee-payment-client";
 import { Pagination } from "./pagination";
 import { CountdownTimer } from "./countdown-timer";
+import { AuctionNoticeRules } from "./auction-notice-rules";
 
 type DashboardUser = {
   id: string;
@@ -1177,6 +1178,8 @@ export function CustomerDashboardClient({
                       {previewAuction.listing.description ||
                         "No description was provided for this listing."}
                     </p>
+
+                    <AuctionNoticeRules headingLevel="h4" />
 
                     {previewAuction.listing.features &&
                       previewAuction.listing.features.length > 0 && (

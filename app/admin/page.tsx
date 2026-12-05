@@ -559,30 +559,47 @@ export default async function AdminPage({
     createdAt: user.createdAt.toISOString(),
   };
 
-  return (
-    <AdminDashboardClient
-      user={dashboardUser}
-      isGoogleOnlyAccount={googleOnlyAccount}
-      initialTab={initialTab}
-      stats={{
-        totalUsers,
-        pendingListingsCount,
-        activeAuctionsCount,
-        totalVolume,
-        openTicketsCount,
-      }}
-      usersList={JSON.parse(JSON.stringify(usersList))}
-      pendingListings={JSON.parse(JSON.stringify(pendingListings))}
-      allAuctions={JSON.parse(JSON.stringify(allAuctions))}
-      allBids={JSON.parse(JSON.stringify(allBids))}
-      sellerProfiles={JSON.parse(JSON.stringify(sellerProfiles))}
-      buyerRegistrations={JSON.parse(JSON.stringify(buyerRegistrations))}
-      entryFeePayments={entryFeePayments}
-      tickets={JSON.parse(JSON.stringify(tickets))}
-      categories={JSON.parse(JSON.stringify(categories))}
-      systemSettings={JSON.parse(JSON.stringify(systemSettings))}
-      auditLogs={JSON.parse(JSON.stringify(auditLogs))}
-      notifications={JSON.parse(JSON.stringify(notifications))}
-    />
-  );
+  try {
+    return (
+      <AdminDashboardClient
+        user={dashboardUser}
+        isGoogleOnlyAccount={googleOnlyAccount}
+        initialTab={initialTab}
+        stats={{
+          totalUsers,
+          pendingListingsCount,
+          activeAuctionsCount,
+          totalVolume,
+          openTicketsCount,
+        }}
+        usersList={JSON.parse(JSON.stringify(usersList))}
+        pendingListings={JSON.parse(JSON.stringify(pendingListings))}
+        allAuctions={JSON.parse(JSON.stringify(allAuctions))}
+        allBids={JSON.parse(JSON.stringify(allBids))}
+        sellerProfiles={JSON.parse(JSON.stringify(sellerProfiles))}
+        buyerRegistrations={JSON.parse(JSON.stringify(buyerRegistrations))}
+        entryFeePayments={entryFeePayments}
+        tickets={JSON.parse(JSON.stringify(tickets))}
+        categories={JSON.parse(JSON.stringify(categories))}
+        systemSettings={JSON.parse(JSON.stringify(systemSettings))}
+        auditLogs={JSON.parse(JSON.stringify(auditLogs))}
+        notifications={JSON.parse(JSON.stringify(notifications))}
+      />
+    );
+  } catch (error) {
+    console.error("Error rendering AdminDashboardClient:", error);
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-foreground">
+        <div className="text-center">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Dashboard Error</h1>
+          <p className="text-slate-600 dark:text-slate-400 mt-2">
+            There was an error loading the admin dashboard. Please try refreshing the page.
+          </p>
+          <p className="text-slate-500 dark:text-slate-500 text-sm mt-4">
+            Error: {error instanceof Error ? error.message : "Unknown error"}
+          </p>
+        </div>
+      </div>
+    );
+  }
 }
