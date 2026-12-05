@@ -52,9 +52,44 @@
 
 .noticeControls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.langSwitcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid #d4dfef;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.langButton {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #465770;
+  cursor: pointer;
+  font-size: 10.5px;
+  font-weight: 650;
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.langButton:hover {
+  color: #153fb5;
+}
+
+.langButtonActive {
+  background: #163db5;
+  color: #fff;
+}
+
+.langButtonActive:hover {
+  color: #fff;
 }
 
 .noticeBadge {
@@ -188,6 +223,22 @@
   font-weight: 700;
 }
 
+.rulePair {
+  display: grid;
+  gap: 2px;
+}
+
+.ruleAmharicSecondary {
+  color: #5b6b83;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.summaryAmharic {
+  color: #51617a;
+  font-weight: 600;
+}
+
 .articleDetails::details-content {
   interpolate-size: allow-keywords;
   overflow: clip;
@@ -258,11 +309,28 @@
 
 :global(html[data-theme="dark"]) .toggleAllButton,
 :global(html[data-theme="dark"]) .articleDetails,
+:global(html[data-theme="dark"]) .langSwitcher,
 :global(html[data-theme="midnight"]) .toggleAllButton,
-:global(html[data-theme="midnight"]) .articleDetails {
+:global(html[data-theme="midnight"]) .articleDetails,
+:global(html[data-theme="midnight"]) .langSwitcher {
   border-color: #2a3951;
   background: #111b2a;
   color: #cbd5e6;
+}
+
+:global(html[data-theme="dark"]) .langButton,
+:global(html[data-theme="dark"]) .ruleAmharicSecondary,
+:global(html[data-theme="dark"]) .summaryAmharic,
+:global(html[data-theme="midnight"]) .langButton,
+:global(html[data-theme="midnight"]) .ruleAmharicSecondary,
+:global(html[data-theme="midnight"]) .summaryAmharic {
+  color: #9cb0cc;
+}
+
+:global(html[data-theme="dark"]) .langButtonActive,
+:global(html[data-theme="midnight"]) .langButtonActive {
+  background: #3665dc;
+  color: #fff;
 }
 
 :global(html[data-theme="dark"]) .articleSummary:hover,
@@ -303,9 +371,15 @@
 }
 
 :global(html[data-theme="warm"]) .articleDetails,
-:global(html[data-theme="warm"]) .toggleAllButton {
+:global(html[data-theme="warm"]) .toggleAllButton,
+:global(html[data-theme="warm"]) .langSwitcher {
   border-color: #e4d8c6;
   background: #fffdf9;
+}
+
+:global(html[data-theme="warm"]) .langButtonActive {
+  background: #8f5117;
+  color: #fff;
 }
 
 :global(html[data-theme="warm"]) .chevron,
