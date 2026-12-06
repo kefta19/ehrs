@@ -33,7 +33,6 @@ import {
 } from "lucide-react";
 import { ETHomeLogo } from "./ethome-brand";
 import { LogoutButton } from "./logout-button";
-import { ThemeToggle } from "./theme-toggle";
 import {
   toggleWatchlistAction,
   submitPaymentAction,
@@ -49,6 +48,13 @@ import {
   EntryFeePaymentClient,
   type ExistingRegistration,
 } from "./entry-fee-payment-client";
+import { BidderStatusDialog } from "./bidder-status-dialog";
+import { markApprovalDialogSeenAction } from "@/app/actions/bid-registration";
+import {
+  calculateBidderEntryFee,
+  calculateSecurityDeposit,
+  getBidderWorkflowStage,
+} from "@/lib/bidder-registration-shared";
 import { Pagination } from "./pagination";
 import { CountdownTimer } from "./countdown-timer";
 import { AuctionNoticeRules } from "./auction-notice-rules";
@@ -271,10 +277,35 @@ export function CustomerDashboardClient({
 
   // Entrance Fee & Bidding Access State
   const paidFeeAuctionIds = new Set(paidEntranceFeeAuctionIds);
+  const [approvedPopupAuction, setApprovedPopupAuction] = useState<{
+    registrationId: string;
+    auctionId: string;
+    title: string;
+  } | null>(null);
+  const [bidPlacedPopup, setBidPlacedPopup] = useState<{
+    amount: number;
+    title: string;
+    message: string;
+  } | null>(null);
+  const getRegistrationForAuction = (auctionId: string) =>
+    entranceFeeRegistrations.find((e) => e.auctionId === auctionId)
+      ?.registration ?? null;
   const openEntryFee = (auctionId: string) => {
     const auction = auctions.find((item) => item.id === auctionId);
     if (!auction) {
       router.push(`/payment/entry-fee?auctionId=${auctionId}`);
+      return;
+    }
+    const reg = getRegistrationForAuction(auctionId);
+    const stage = getBidderWorkflowStage(reg);
+    if (
+      stage === "REGISTRATION_INCOMPLETE" ||
+      stage === "REGISTRATION_CORRECTION" ||
+      stage === "REGISTRATION_PENDING" ||
+      stage === "REGISTRATION_REJECTED" ||
+      stage === "REGISTRATION_SUSPENDED"
+    ) {
+      router.push(`/auction/${auctionId}/register`);
       return;
     }
     setEntryFeeReturnTab(activeTab === "entry-fee" ? "browse" : activeTab);
@@ -312,6 +343,18 @@ export function CustomerDashboardClient({
     if (!auction) {
       router.push(`/auction/${auctionId}`);
       return;
+    }
+    const reg = getRegistrationForAuction(auctionId);
+    if (
+      reg &&
+      getBidderWorkflowStage(reg) === "APPROVED_TO_BID" &&
+      !reg.approvalDialogSeenAt
+    ) {
+      setApprovedPopupAuction({
+        registrationId: reg.id,
+        auctionId: auction.id,
+        title: auction.listing.title,
+      });
     }
     setPreviewReturnTab(activeTab === "preview" ? "browse" : activeTab);
     setPreviewAuction(auction);
@@ -555,7 +598,16 @@ export function CustomerDashboardClient({
             : Number(previewAuction.minBidIncrement))
         ).toString(),
       );
-      setPreviewBidSuccess(result.message);
+      const popupMessage =
+        previewAuction.type === "REVERSE"
+          ? "You are currently the lowest bidder. If you bid on this list, payment settlement will be completed after the deadline."
+          : "You are currently the highest bidder. If you bid on this list, you will pay the full amount of this bid after the deadline.";
+      setPreviewBidSuccess(popupMessage);
+      setBidPlacedPopup({
+        amount: result.amount,
+        title: previewAuction.listing.title,
+        message: popupMessage,
+      });
       router.refresh();
     });
   };
@@ -756,17 +808,6 @@ export function CustomerDashboardClient({
               </button>
 
               <button
-                onClick={() => selectTab("profile")}
-                className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-medium transition-all ${
-                  activeTab === "profile"
-                    ? "bg-blue-600 text-white shadow-sm"
-                    : "text-slate-400 hover:bg-[#12233f] hover:text-white"
-                }`}
-              >
-                <User size={16} />
-                <span>Preferences</span>
-              </button>
-              <button
                 onClick={() => selectTab("account")}
                 className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-medium transition-all ${
                   activeTab === "account"
@@ -817,7 +858,6 @@ export function CustomerDashboardClient({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4">
-            <ThemeToggle />
             {/* Notification Bell */}
             <button
               type="button"
@@ -904,9 +944,11 @@ export function CustomerDashboardClient({
                   images: entryFeeAuction.listing.images ?? [],
                 },
               }}
-              entryFeeAmount={Math.max(
-                100,
-                Math.round(Number(entryFeeAuction.startingPrice) * 0.01),
+              entryFeeAmount={calculateBidderEntryFee(
+                entryFeeAuction.startingPrice,
+              )}
+              securityDepositAmount={calculateSecurityDeposit(
+                entryFeeAuction.startingPrice,
               )}
               existingRegistration={
                 entranceFeeRegistrations.find(
@@ -1074,10 +1116,35 @@ export function CustomerDashboardClient({
                                   : Number(previewAuction.minBidIncrement))
                               : Number(previewAuction.startingPrice)
                           ).toLocaleString()}{" "}
+                          ETB · 1.5% security deposit:{" "}
+                          {calculateSecurityDeposit(
+                            previewAuction.startingPrice,
+                          ).toLocaleString()}{" "}
                           ETB.
-                          {paidFeeAuctionIds.has(previewAuction.id)
-                            ? " Your approved entrance fee lets you place or increase a bid immediately."
-                            : " Pay the entrance fee to unlock bidding."}
+                          {(() => {
+                            const reg = getRegistrationForAuction(
+                              previewAuction.id,
+                            );
+                            const stage = getBidderWorkflowStage(reg);
+                            if (stage === "APPROVED_TO_BID")
+                              return " Your bidder registration is approved — submitting announces your bid immediately; payment is settled after the auction deadline if you win.";
+                            if (stage === "ENTRY_FEE_PENDING")
+                              return " Your entry-fee payment is awaiting admin verification.";
+                            if (stage === "ENTRY_FEE_REJECTED")
+                              return " Your entry-fee payment was rejected. Resubmit payment proof to continue.";
+                            if (stage === "REGISTRATION_INCOMPLETE")
+                              return " Your entry fee is approved! Complete the bidder registration form to unlock bidding.";
+                            if (stage === "REGISTRATION_CORRECTION")
+                              return ` Correction requested: ${reg?.correctionNote || reg?.note || "Please update your registration."}`;
+                            if (stage === "REGISTRATION_PENDING")
+                              return " Your bidder registration is under admin review.";
+                            if (
+                              stage === "REGISTRATION_REJECTED" ||
+                              stage === "REGISTRATION_SUSPENDED"
+                            )
+                              return ` Registration ${reg?.applicationStatus?.toLowerCase()}: ${reg?.correctionNote || reg?.note || "Bidding not permitted."}`;
+                            return " Pay the platform entry fee and complete bidder registration to unlock bidding.";
+                          })()}
                         </p>
                         {previewBidError && (
                           <p role="alert" className="mt-2 text-xs text-rose-600">
@@ -1098,15 +1165,38 @@ export function CustomerDashboardClient({
                           className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 disabled:cursor-wait disabled:opacity-70"
                         >
                           <Gavel size={17} />
-                          {isPending
-                            ? "Updating bid..."
-                            : paidFeeAuctionIds.has(previewAuction.id)
-                              ? Number(previewAuction.currentHighestBid || 0) > 0
+                          {(() => {
+                            if (isPending) return "Updating bid...";
+                            const reg = getRegistrationForAuction(
+                              previewAuction.id,
+                            );
+                            const stage = getBidderWorkflowStage(reg);
+                            if (stage === "APPROVED_TO_BID") {
+                              return Number(
+                                previewAuction.currentHighestBid || 0,
+                              ) > 0
                                 ? previewAuction.type === "REVERSE"
                                   ? "Lower bid"
                                   : "Increase bid"
-                                : "Place bid"
-                              : "Pay entry fee to bid"}
+                                : "Place bid";
+                            }
+                            if (stage === "ENTRY_FEE_PENDING")
+                              return "View Entry Fee Status (Pending)";
+                            if (stage === "ENTRY_FEE_REJECTED")
+                              return "Resubmit Entry Fee Payment";
+                            if (stage === "REGISTRATION_INCOMPLETE")
+                              return "Complete Bidder Registration";
+                            if (stage === "REGISTRATION_CORRECTION")
+                              return "Fix & Resubmit Registration";
+                            if (stage === "REGISTRATION_PENDING")
+                              return "View Application Status (Pending)";
+                            if (
+                              stage === "REGISTRATION_REJECTED" ||
+                              stage === "REGISTRATION_SUSPENDED"
+                            )
+                              return "View Registration Status";
+                            return "Pay Entry Fee to Bid";
+                          })()}
                         </button>
                       </form>
                     ) : (
@@ -2205,9 +2295,29 @@ export function CustomerDashboardClient({
                           {isLive ? (
                             <button
                               onClick={() => handleOpenBid(auc)}
-                              className="rounded-xl bg-blue-600 px-3 py-2.5 text-xs font-semibold text-white shadow hover:bg-blue-700 transition-colors"
+                              className={`rounded-xl px-3 py-2.5 text-xs font-semibold text-white shadow transition-colors ${
+                                paidFeeAuctionIds.has(auc.id)
+                                  ? "bg-emerald-600 hover:bg-emerald-700"
+                                  : "bg-blue-600 hover:bg-blue-700"
+                              }`}
                             >
-                              Place Bid
+                              {(() => {
+                                const stage = getBidderWorkflowStage(
+                                  getRegistrationForAuction(auc.id),
+                                );
+                                if (stage === "APPROVED_TO_BID")
+                                  return "Place Bid";
+                                if (stage === "REGISTRATION_INCOMPLETE")
+                                  return "Complete Registration";
+                                if (stage === "REGISTRATION_CORRECTION")
+                                  return "Fix Registration";
+                                if (
+                                  stage === "ENTRY_FEE_PENDING" ||
+                                  stage === "REGISTRATION_PENDING"
+                                )
+                                  return "Pending Review";
+                                return "Pay Entry Fee to Bid";
+                              })()}
                             </button>
                           ) : (
                             <button
@@ -3118,6 +3228,76 @@ export function CustomerDashboardClient({
         </div>
       )}
 
+      <BidderStatusDialog
+        isOpen={Boolean(approvedPopupAuction)}
+        variant="approved"
+        auctionTitle={approvedPopupAuction?.title}
+        onClose={() => {
+          if (approvedPopupAuction) {
+            void markApprovalDialogSeenAction(
+              approvedPopupAuction.registrationId,
+            );
+          }
+          setApprovedPopupAuction(null);
+        }}
+        onAction={() => {
+          if (approvedPopupAuction) {
+            void markApprovalDialogSeenAction(
+              approvedPopupAuction.registrationId,
+            );
+          }
+          setApprovedPopupAuction(null);
+          document.getElementById("preview-bid-amount")?.focus();
+        }}
+        actionLabel="Start Bidding"
+      />
+
+      {bidPlacedPopup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dashboard-bid-response-title"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="relative bg-gradient-to-br from-emerald-600 via-emerald-600 to-teal-700 px-6 pb-6 pt-7 text-center text-white">
+              <button
+                type="button"
+                onClick={() => setBidPlacedPopup(null)}
+                aria-label="Close dialog"
+                className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white transition hover:bg-white/25"
+              >
+                <X size={18} />
+              </button>
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/20 ring-4 ring-white/25">
+                <CheckCircle2 size={30} className="text-white" />
+              </div>
+              <h3
+                id="dashboard-bid-response-title"
+                className="text-xl font-extrabold"
+              >
+                Bid Submitted!
+              </h3>
+              <p className="mt-1 text-sm font-semibold text-emerald-100">
+                {bidPlacedPopup.title} · {bidPlacedPopup.amount.toLocaleString()} ETB
+              </p>
+            </div>
+
+            <div className="space-y-5 p-6 text-center">
+              <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                {bidPlacedPopup.message}
+              </p>
+              <button
+                type="button"
+                onClick={() => setBidPlacedPopup(null)}
+                className="w-full rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-600/25 transition hover:bg-emerald-700"
+              >
+                OK, Got It
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -212,6 +212,7 @@ export async function createListingAction(
       ];
       const files = await tx.mediaFile.findMany({
         where: { id: { in: wanted }, ownerId: user.id, attachedAt: null },
+        select: { id: true, kind: true },
       });
       const byId = new Map(files.map((f) => [f.id, f]));
       const kindOk = (id: string, kind: string) => byId.get(id)?.kind === kind;
@@ -267,6 +268,7 @@ export async function createListingAction(
               }
             : undefined,
         },
+        select: { id: true, title: true },
       });
 
       await tx.mediaFile.updateMany({
@@ -274,7 +276,7 @@ export async function createListingAction(
         data: { attachedAt: now },
       });
       return created;
-    });
+    }, { timeout: 15_000 });
 
     await logAudit({
       actorId: user.id,
@@ -460,4 +462,131 @@ export async function cancelAuctionAction(auctionId: string) {
 
   refresh();
   return { success: true as const, message: "Auction cancelled successfully." };
+}
+
+/* ───────────────────────── Update Auction ───────────────────────── */
+
+export async function updateAuctionAction(input: {
+  auctionId: string;
+  startingPrice: number;
+  minBidIncrement: number;
+  startAt: string;
+  endAt: string;
+}): Promise<Fail | { success: true; message: string }> {
+  const user = await getCurrentUser();
+  if (!user || (user.role !== "SELLER" && user.role !== "ADMIN")) {
+    return fail("Unauthorized.");
+  }
+
+  const auction = await prisma.auction.findUnique({
+    where: { id: input.auctionId },
+    include: {
+      entryFees: { orderBy: { createdAt: "desc" }, take: 1 },
+      _count: { select: { bids: true } },
+    },
+  });
+  if (!auction) return fail("Auction not found.");
+  if (user.role === "SELLER" && auction.sellerId !== user.id) {
+    return fail("You can only edit your own auctions.");
+  }
+
+  if (["COMPLETED", "CLOSED", "CANCELLED", "SUSPENDED"].includes(auction.status)) {
+    return fail(`Auctions with status ${auction.status} cannot be edited.`);
+  }
+
+  const startingPrice = Number(input.startingPrice);
+  const minBidIncrement = Number(input.minBidIncrement);
+  const nextStart = new Date(input.startAt);
+  const nextEnd = new Date(input.endAt);
+
+  if (!Number.isFinite(startingPrice) || startingPrice <= 0) {
+    return fail("Starting price must be greater than 0 ETB.");
+  }
+  if (!Number.isFinite(minBidIncrement) || minBidIncrement <= 0) {
+    return fail("Minimum bid increment must be greater than 0 ETB.");
+  }
+  if (Number.isNaN(nextStart.getTime()) || Number.isNaN(nextEnd.getTime())) {
+    return fail("Please enter valid start and end dates.");
+  }
+
+  const now = Date.now();
+  const hasBids = auction._count.bids > 0;
+  const sellerFeeConfirmed = auction.entryFees[0]?.status === "CONFIRMED";
+
+  if (auction.status === "ACTIVE") {
+    // Active auctions can only extend endAt forward; price and startAt are locked
+    if (
+      Math.abs(startingPrice - Number(auction.startingPrice)) > 0.01 ||
+      Math.abs(minBidIncrement - Number(auction.minBidIncrement)) > 0.01 ||
+      Math.abs(nextStart.getTime() - auction.startAt.getTime()) > 60_000
+    ) {
+      return fail(
+        "Active auctions can only extend the closing date. Price and start time are locked while bidding is live.",
+      );
+    }
+    if (nextEnd.getTime() <= auction.endAt.getTime()) {
+      return fail("New closing date must be later than the current closing date.");
+    }
+    if (nextEnd.getTime() > auction.startAt.getTime() + 90 * 24 * 60 * 60_000) {
+      return fail("Auction cannot run longer than 90 days from its start date.");
+    }
+  } else {
+    if ((hasBids || sellerFeeConfirmed) && Math.abs(startingPrice - Number(auction.startingPrice)) > 0.01) {
+      return fail(
+        hasBids
+          ? "Starting price cannot be changed after bids have been placed."
+          : "Starting price cannot be changed after the listing entry fee is confirmed.",
+      );
+    }
+    if (minBidIncrement < startingPrice * 0.005) {
+      return fail("Minimum increment must be at least 0.5% of the starting price.");
+    }
+    if (nextStart.getTime() < now - 5 * 60_000) {
+      return fail("Start date and time cannot be in the past.");
+    }
+    if (nextEnd.getTime() < nextStart.getTime() + 60 * 60_000) {
+      return fail("Auction must run for at least 1 hour.");
+    }
+    if (nextEnd.getTime() > nextStart.getTime() + 90 * 24 * 60 * 60_000) {
+      return fail("Auction cannot run longer than 90 days.");
+    }
+  }
+
+  await prisma.auction.update({
+    where: { id: auction.id },
+    data: {
+      ...(auction.status === "ACTIVE"
+        ? { endAt: nextEnd }
+        : {
+            startingPrice,
+            minBidIncrement,
+            startAt: nextStart,
+            endAt: nextEnd,
+          }),
+    },
+  });
+
+  await logAudit({
+    actorId: user.id,
+    action: "AUCTION_UPDATED",
+    module: "AUCTIONS",
+    entityType: "Auction",
+    entityId: auction.id,
+    previousValue: {
+      startingPrice: Number(auction.startingPrice),
+      minBidIncrement: Number(auction.minBidIncrement),
+      startAt: auction.startAt.toISOString(),
+      endAt: auction.endAt.toISOString(),
+    },
+    newValue: {
+      startingPrice: auction.status === "ACTIVE" ? Number(auction.startingPrice) : startingPrice,
+      minBidIncrement: auction.status === "ACTIVE" ? Number(auction.minBidIncrement) : minBidIncrement,
+      startAt: auction.status === "ACTIVE" ? auction.startAt.toISOString() : nextStart.toISOString(),
+      endAt: nextEnd.toISOString(),
+    },
+  });
+
+  refresh();
+  revalidatePath(`/auction/${auction.id}`);
+  return { success: true, message: "Auction parameters updated successfully." };
 }

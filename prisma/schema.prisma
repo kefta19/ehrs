@@ -637,6 +637,8 @@ enum MediaKind {
   ID_DOCUMENT
   OWNERSHIP_DOCUMENT
   PAYMENT_PROOF
+  BIDDER_PHOTO
+  ADDRESS_PROOF
 }
 
 model MediaFile {
@@ -711,11 +713,37 @@ model PaymentWebhookEvent {
   @@unique([provider, eventKey])
 }
 
-// ───────────── Buyer Bid Registration (Entrance Fee) ─────────────
+// ───────────── Buyer Bid Registration (Entry Fee & Bidder Verification) ─────────────
 enum BuyerRegistrationStatus {
   PENDING
   PAID
   WAIVED
+  REJECTED
+}
+
+enum BidderEntryFeeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum BidderApplicationStatus {
+  INCOMPLETE
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  REQUIRES_CORRECTION
+  SUSPENDED
+}
+
+enum BidderType {
+  INDIVIDUAL
+  COMPANY
+}
+
+enum DepositConfirmationStatus {
+  PENDING
+  CONFIRMED
   REJECTED
 }
 
@@ -733,10 +761,95 @@ model BuyerBidRegistration {
   txRef           String?                 @unique
   paidAt          DateTime?
   note            String?
-  createdAt       DateTime                @default(now())
-  updatedAt       DateTime                @updatedAt
+
+  // Entry Fee Verification
+  entryFeeStatus       BidderEntryFeeStatus @default(PENDING)
+  paymentProofMediaId  String?
+  entryFeeReviewedById String?
+  entryFeeReviewedAt   DateTime?
+  entryFeeNote         String?
+
+  // Application Lifecycle
+  applicationStatus    BidderApplicationStatus @default(INCOMPLETE)
+  submittedAt          DateTime?
+  reviewedById         String?
+  reviewedAt           DateTime?
+  approvedAt           DateTime?
+  internalReviewNote   String?
+  correctionNote       String?
+  approvalDialogSeenAt DateTime?
+
+  // A. Personal Information
+  fullLegalName   String?
+  gender          String?
+  dateOfBirth     DateTime?
+  nationality     String?
+  email           String?
+  phone           String?
+  phoneVerified   Boolean   @default(false)
+  region          String?
+  city            String?
+  subCity         String?
+  woreda          String?
+  specificAddress String?
+
+  // B. Identity Verification
+  idType                 String?   @default("FAYDA_ID")
+  nationalIdNumber       String?
+  nationalIdFrontMediaId String?
+  nationalIdFrontUrl     String?
+  nationalIdBackMediaId  String?
+  nationalIdBackUrl      String?
+  profilePhotoMediaId    String?
+  profilePhotoUrl        String?
+  addressProofMediaId    String?
+  addressProofUrl        String?
+  identityVerified       Boolean   @default(false)
+  identityVerifiedById   String?
+  identityVerifiedAt     DateTime?
+
+  // C. Auction Financial Information (server-computed snapshot)
+  listingInitialPrice   Decimal?                  @db.Decimal(14, 2)
+  securityDepositRate   Decimal                   @default(1.50) @db.Decimal(5, 2)
+  securityDepositAmount Decimal?                  @db.Decimal(14, 2)
+  minimumBidAmount      Decimal?                  @db.Decimal(14, 2)
+  minimumBidIncrement   Decimal?                  @db.Decimal(14, 2)
+  depositMethod         String?
+  depositTxRef          String?
+  depositProofMediaId   String?
+  depositProofUrl       String?
+  depositStatus         DepositConfirmationStatus @default(PENDING)
+  depositConfirmedById  String?
+  depositConfirmedAt    DateTime?
+  depositNote           String?
+
+  // D. Additional Professional Requirements
+  bidderType            BidderType @default(INDIVIDUAL)
+  companyName           String?
+  companyRegNumber      String?
+  authorizedRepName     String?
+  authorizedRepPosition String?
+  authorizedRepIdNumber String?
+  authorizedRepPhone    String?
+  refundBankName        String?
+  refundAccountHolder   String?
+  refundAccountNumber   String?
+  refundBankBranch      String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  emergencyContactRel   String?
+  agreedToTerms         Boolean    @default(false)
+  agreedToTermsAt       DateTime?
+  declaredAccurate      Boolean    @default(false)
+  declaredAccurateAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([auctionId, buyerId])
   @@index([auctionId, status])
   @@index([buyerId, status])
+  @@index([auctionId, applicationStatus])
+  @@index([buyerId, applicationStatus])
+  @@index([entryFeeStatus])
 }

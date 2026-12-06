@@ -26,6 +26,16 @@ export const UPLOAD_RULES = {
     maxBytes: 10 * MB,
     types: DOC,
   },
+  bidder_photo: {
+    kind: "BIDDER_PHOTO" as MediaKind,
+    maxBytes: 5 * MB,
+    types: IMG,
+  },
+  address_proof: {
+    kind: "ADDRESS_PROOF" as MediaKind,
+    maxBytes: 10 * MB,
+    types: DOC,
+  },
 };
 export type UploadKind = keyof typeof UPLOAD_RULES;
 

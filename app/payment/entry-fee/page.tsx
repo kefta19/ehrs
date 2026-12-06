@@ -2,6 +2,12 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { EntryFeePaymentClient } from "@/components/entry-fee-payment-client";
+import {
+  calculateBidderEntryFee,
+  calculateSecurityDeposit,
+  isBidderFullyApproved,
+  isEntryFeeApproved,
+} from "@/lib/bidder-registration-shared";
 
 export const dynamic = "force-dynamic";
 
@@ -37,15 +43,6 @@ export default async function EntryFeePaymentPage({
     redirect("/buyer");
   }
 
-  // Check if user already paid
-  const existingPayment = await prisma.buyerAuctionEntryFee.findUnique({
-    where: {
-      auctionId_buyerId: {
-        auctionId,
-        buyerId: user.id,
-      },
-    },
-  });
   const existingRegistration = await prisma.buyerBidRegistration.findUnique({
     where: {
       auctionId_buyerId: {
@@ -56,6 +53,11 @@ export default async function EntryFeePaymentPage({
     select: {
       id: true,
       status: true,
+      entryFeeStatus: true,
+      entryFeeNote: true,
+      applicationStatus: true,
+      identityVerified: true,
+      depositStatus: true,
       paymentMethod: true,
       paymentProofUrl: true,
       txRef: true,
@@ -63,24 +65,29 @@ export default async function EntryFeePaymentPage({
     },
   });
 
-  if (
-    (existingPayment && existingPayment.status === "CONFIRMED") ||
-    existingRegistration?.status === "PAID" ||
-    existingRegistration?.status === "WAIVED"
-  ) {
+  if (isBidderFullyApproved(existingRegistration)) {
     redirect(`/auction/${auctionId}`);
   }
 
-  const entryFeeAmount = Math.max(
-    100,
-    Math.round(Number(auction.startingPrice) * 0.01),
+  if (isEntryFeeApproved(existingRegistration)) {
+    redirect(`/auction/${auctionId}/register`);
+  }
+
+  const entryFeeAmount = calculateBidderEntryFee(auction.startingPrice.toString());
+  const securityDepositAmount = calculateSecurityDeposit(
+    auction.startingPrice.toString(),
   );
 
   return (
     <EntryFeePaymentClient
       auction={JSON.parse(JSON.stringify(auction))}
       entryFeeAmount={entryFeeAmount}
-      existingRegistration={existingRegistration ? JSON.parse(JSON.stringify(existingRegistration)) : null}
+      securityDepositAmount={securityDepositAmount}
+      existingRegistration={
+        existingRegistration
+          ? JSON.parse(JSON.stringify(existingRegistration))
+          : null
+      }
     />
   );
 }

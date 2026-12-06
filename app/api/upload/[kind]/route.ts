@@ -24,12 +24,21 @@ export function POST(
 
     const user = await requireAuth();
     const isAvatarUpload = kind === "avatar";
-    if (!isAvatarUpload && !can(user, "listing:create"))
-      throw new HttpError(403, "Only sellers can upload listing media");
+    const isBidderKycUpload =
+      kind === "id" ||
+      kind === "proof" ||
+      kind === "bidder_photo" ||
+      kind === "address_proof";
+    if (
+      !isAvatarUpload &&
+      !can(user, "listing:create") &&
+      !(isBidderKycUpload && can(user, "auction:bid"))
+    )
+      throw new HttpError(403, "You do not have permission to upload this file type.");
 
     if (
       !rateLimit(
-        `${isAvatarUpload ? "avatar" : "listing"}-upload:${user.id}`,
+        `${isAvatarUpload ? "avatar" : isBidderKycUpload ? "bidder-doc" : "listing"}-upload:${user.id}`,
         isAvatarUpload ? 10 : 60,
         isAvatarUpload ? 60 * 60_000 : 10 * 60_000,
       )
@@ -83,6 +92,7 @@ export function POST(
           storageKey: storageKey,
           data: buf,
         },
+        select: { id: true, kind: true },
       });
       const url = `/api/media/${media.id}`;
       if (isAvatarUpload) {

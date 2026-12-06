@@ -303,18 +303,7 @@ export default async function AdminPage({
       orderBy: { createdAt: "asc" },
     }),
     prisma.buyerBidRegistration.findMany({
-      select: {
-        id: true,
-        buyerId: true,
-        auctionId: true,
-        feeAmount: true,
-        currency: true,
-        paymentMethod: true,
-        paymentProofUrl: true,
-        status: true,
-        txRef: true,
-        paidAt: true,
-        createdAt: true,
+      include: {
         buyer: {
           select: {
             id: true,
@@ -337,6 +326,8 @@ export default async function AdminPage({
         auction: {
           select: {
             id: true,
+            startingPrice: true,
+            minBidIncrement: true,
             listing: { select: { title: true } },
           },
         },

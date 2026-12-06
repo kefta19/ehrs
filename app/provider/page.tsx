@@ -5,8 +5,18 @@ import { prisma } from "@/lib/prisma";
 import { ProviderDashboardClient } from "@/components/provider-dashboard-client";
 import { syncAuctionStatuses } from "@/lib/auction-lifecycle";
 import { isGoogleOnlyAccount } from "@/lib/account";
+import { calculateBidderEntryFee } from "@/lib/bidder-registration-shared";
 
 export const dynamic = "force-dynamic";
+
+const ALLOWED_TABS = new Set([
+  "dashboard",
+  "listings",
+  "auctions",
+  "winners",
+  "notifications",
+  "account",
+]);
 
 export default async function ProviderPage({
   searchParams,
@@ -18,8 +28,14 @@ export default async function ProviderPage({
   if (user.role !== "SELLER" && user.role !== "ADMIN") redirect(roleHome(user.role));
   const resolvedParams = searchParams ? await searchParams : {};
   const initialTab =
-    resolvedParams.tab === "notifications" || resolvedParams.tab === "account"
-      ? resolvedParams.tab
+    resolvedParams.tab && ALLOWED_TABS.has(resolvedParams.tab)
+      ? (resolvedParams.tab as
+          | "dashboard"
+          | "listings"
+          | "auctions"
+          | "winners"
+          | "notifications"
+          | "account")
       : undefined;
 
   await syncAuctionStatuses().catch((e) =>
@@ -54,19 +70,28 @@ export default async function ProviderPage({
   ]);
 
   // Fetch non-critical data in parallel (auctions, notifications)
-  const [auctions, notifications] = await Promise.all([
+  const [rawAuctions, notifications] = await Promise.all([
     prisma.auction.findMany({
       where: { sellerId: user.id },
       include: {
         listing: {
           include: {
             category: true,
-            images: { take: 3 },
+            images: {
+              orderBy: [{ isPrimary: "desc" }, { displayOrder: "asc" }],
+              take: 3,
+            },
+          },
+        },
+        _count: {
+          select: {
+            buyerRegistrations: true,
+            bids: true,
           },
         },
         bids: {
           orderBy: { amount: "desc" },
-          take: 10,
+          take: 25,
           include: {
             bidder: {
               select: {
@@ -111,6 +136,46 @@ export default async function ProviderPage({
       take: 20,
     }),
   ]);
+
+  const auctionIds = rawAuctions.map((a) => a.id);
+  const [approvedBidGroups, approvedBidderGroups] =
+    auctionIds.length > 0
+      ? await Promise.all([
+          prisma.bid.groupBy({
+            by: ["auctionId"],
+            where: { auctionId: { in: auctionIds }, status: "APPROVED" },
+            _count: { _all: true },
+          }),
+          prisma.buyerBidRegistration.groupBy({
+            by: ["auctionId"],
+            where: {
+              auctionId: { in: auctionIds },
+              applicationStatus: "APPROVED",
+              identityVerified: true,
+              depositStatus: "CONFIRMED",
+              OR: [{ entryFeeStatus: "APPROVED" }, { status: { in: ["PAID", "WAIVED"] } }],
+            },
+            _count: { _all: true },
+          }),
+        ])
+      : [[], []];
+
+  const approvedBidsMap = new Map(
+    approvedBidGroups.map((g) => [g.auctionId, g._count._all]),
+  );
+  const approvedBiddersMap = new Map(
+    approvedBidderGroups.map((g) => [g.auctionId, g._count._all]),
+  );
+
+  const auctions = rawAuctions.map((a) => ({
+    ...a,
+    registeredBiddersCount: a._count.buyerRegistrations,
+    approvedBiddersCount: approvedBiddersMap.get(a.id) ?? 0,
+    approvedBidsCount: approvedBidsMap.get(a.id) ?? 0,
+    totalBidsCount: a._count.bids,
+    requiredBidderEntryFee: calculateBidderEntryFee(a.startingPrice.toString()),
+  }));
+
   const googleOnlyAccount = await isGoogleOnlyAccount(user.id);
 
   return (

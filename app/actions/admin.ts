@@ -9,6 +9,7 @@ import { notify } from "@/lib/notify";
 import { notifyAuctionParticipant } from "@/lib/auction-notifications";
 import { logAudit } from "@/lib/security";
 import { deleteAuctionWithHistory } from "@/lib/auction-delete";
+import { isBidderFullyApproved } from "@/lib/bidder-registration-shared";
 
 const WINNER_SETTLEMENT_WINDOW_MS = 72 * 60 * 60 * 1000;
 
@@ -586,7 +587,7 @@ export async function reviewAuctionWinnerAction(formData: FormData) {
 
       const now = new Date();
       if (decision === "APPROVED") {
-        const [eligibleBid, entryFee, registration] = await Promise.all([
+        const [eligibleBid, registration] = await Promise.all([
           tx.bid.findFirst({
             where: {
               auctionId: result.auctionId,
@@ -596,15 +597,6 @@ export async function reviewAuctionWinnerAction(formData: FormData) {
             },
             select: { id: true },
           }),
-          tx.buyerAuctionEntryFee.findUnique({
-            where: {
-              auctionId_buyerId: {
-                auctionId: result.auctionId,
-                buyerId: result.winningBidderId,
-              },
-            },
-            select: { status: true },
-          }),
           tx.buyerBidRegistration.findUnique({
             where: {
               auctionId_buyerId: {
@@ -612,7 +604,13 @@ export async function reviewAuctionWinnerAction(formData: FormData) {
                 buyerId: result.winningBidderId,
               },
             },
-            select: { status: true },
+            select: {
+              status: true,
+              entryFeeStatus: true,
+              applicationStatus: true,
+              identityVerified: true,
+              depositStatus: true,
+            },
           }),
         ]);
         if (
@@ -622,10 +620,8 @@ export async function reviewAuctionWinnerAction(formData: FormData) {
           (result.winningBidder.tenantId &&
             result.auction.listing.tenantId &&
             result.winningBidder.tenantId !== result.auction.listing.tenantId) ||
-          (!eligibleBid ||
-            (entryFee?.status !== "CONFIRMED" &&
-              registration?.status !== "PAID" &&
-              registration?.status !== "WAIVED"))
+          !eligibleBid ||
+          !isBidderFullyApproved(registration)
         )
           return {
             success: false as const,

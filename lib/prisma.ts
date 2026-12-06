@@ -1,10 +1,15 @@
 import "server-only";
 
 import { PrismaNeon } from "@prisma/adapter-neon";
-import { PrismaClient } from "@/app/generated/prisma/client";
+import { Prisma, PrismaClient } from "@/app/generated/prisma/client";
+
+const SCHEMA_FINGERPRINT = Object.keys(
+  Prisma.BuyerBidRegistrationScalarFieldEnum,
+).join(",");
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
+  prismaFingerprint: string | undefined;
 };
 
 function createPrismaClient() {
@@ -19,8 +24,19 @@ function createPrismaClient() {
   return new PrismaClient({ adapter });
 }
 
-export const prisma = globalForPrisma.prisma ?? createPrismaClient();
+const shouldRecreate =
+  !globalForPrisma.prisma ||
+  globalForPrisma.prismaFingerprint !== SCHEMA_FINGERPRINT;
+
+if (shouldRecreate && globalForPrisma.prisma) {
+  globalForPrisma.prisma.$disconnect().catch(() => undefined);
+}
+
+export const prisma = shouldRecreate
+  ? createPrismaClient()
+  : globalForPrisma.prisma!;
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
+  globalForPrisma.prismaFingerprint = SCHEMA_FINGERPRINT;
 }

@@ -30,6 +30,55 @@ export async function GET(
   const user = await getCurrentUser();
   let allowed = !!user && (user.id === media.ownerId || user.role === "ADMIN");
 
+  if (!allowed && user && user.role === "SELLER") {
+    const url = `/api/media/${media.id}`;
+    const ownedBidderReg = await prisma.buyerBidRegistration.findFirst({
+      where: {
+        auction: { sellerId: user.id },
+        OR: [
+          { profilePhotoMediaId: media.id },
+          { nationalIdFrontMediaId: media.id },
+          { nationalIdBackMediaId: media.id },
+          { addressProofMediaId: media.id },
+          { paymentProofMediaId: media.id },
+          { depositProofMediaId: media.id },
+          { profilePhotoUrl: url },
+          { nationalIdFrontUrl: url },
+          { nationalIdBackUrl: url },
+          { addressProofUrl: url },
+          { paymentProofUrl: url },
+          { depositProofUrl: url },
+        ],
+      },
+      select: { id: true },
+    });
+    if (ownedBidderReg) {
+      allowed = true;
+    } else {
+      const ownedBidderAvatar = await prisma.user.findFirst({
+        where: {
+          avatarUrl: url,
+          buyerRegistrations: {
+            some: { auction: { sellerId: user.id } },
+          },
+        },
+        select: { id: true },
+      });
+      if (ownedBidderAvatar) {
+        allowed = true;
+      } else {
+        const ownedBidPayment = await prisma.bidPayment.findFirst({
+          where: {
+            bid: { auction: { sellerId: user.id } },
+            OR: [{ receiptUrl: url }, { bankReferenceUrl: url }],
+          },
+          select: { id: true },
+        });
+        allowed = !!ownedBidPayment;
+      }
+    }
+  }
+
   if (!allowed && (media.kind === "IMAGE" || media.kind === "VIDEO")) {
     const url = `/api/media/${media.id}`;
     const published = await prisma.listing.findFirst({

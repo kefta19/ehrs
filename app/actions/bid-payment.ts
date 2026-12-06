@@ -10,7 +10,8 @@ import {
   extendedDeadline,
   isValidBid,
 } from "@/lib/auction-bidding";
-import { bidEligibility } from "@/lib/auction-eligibility";
+import { verifyBidderAuthorization } from "@/lib/bidder-authorization";
+import { isMediaOrHttpsUrl } from "@/lib/bidder-registration-shared";
 
 export async function initiateBidPaymentAction(formData: FormData) {
   const user = await getCurrentUser();
@@ -40,20 +41,10 @@ export async function initiateBidPaymentAction(formData: FormData) {
     return { success: false, error: "Please select a valid payment method." };
   }
 
-  if (typeof bankReferenceUrl !== "string" || !bankReferenceUrl.trim()) {
+  if (typeof bankReferenceUrl !== "string" || !isMediaOrHttpsUrl(bankReferenceUrl)) {
     return {
       success: false,
-      error: "Please provide a URL to your payment evidence.",
-    };
-  }
-
-  try {
-    const evidenceUrl = new URL(bankReferenceUrl.trim());
-    if (evidenceUrl.protocol !== "https:") throw new Error("Invalid protocol");
-  } catch {
-    return {
-      success: false,
-      error: "Please provide a valid HTTPS URL for your payment evidence.",
+      error: "Please provide a valid HTTPS URL or uploaded document for your payment evidence.",
     };
   }
 
@@ -93,47 +84,24 @@ export async function initiateBidPaymentAction(formData: FormData) {
         return { success: false as const, error: "Auction not found." };
 
       const now = new Date();
-      const eligibility = bidEligibility(
-        {
-          auctionStatus: auction.status,
-          listingStatus: auction.listing.status,
-          entryFeeStatus: auction.listing.entryFeeStatus,
-          startAt: auction.startAt,
-          endAt: auction.endAt,
-        },
+      const bidderAuth = await verifyBidderAuthorization(tx, {
+        user,
+        auction,
         now,
-      );
-      if (!eligibility.ok)
-        return { success: false as const, error: eligibility.message };
+      });
+      if (!bidderAuth.ok) {
+        return { success: false as const, error: bidderAuth.error };
+      }
 
-      const [entryFee, registration, existingPendingBid] = await Promise.all([
-        tx.buyerAuctionEntryFee.findUnique({
-          where: { auctionId_buyerId: { auctionId, buyerId: user.id } },
-          select: { status: true },
-        }),
-        tx.buyerBidRegistration.findUnique({
-          where: { auctionId_buyerId: { auctionId, buyerId: user.id } },
-          select: { status: true },
-        }),
-        tx.bid.findFirst({
-          where: {
-            auctionId,
-            bidderId: user.id,
-            status: "PENDING",
-            payment: { status: { in: ["PENDING", "UNDER_REVIEW"] } },
-          },
-          select: { id: true },
-        }),
-      ]);
-      if (
-        entryFee?.status !== "CONFIRMED" &&
-        registration?.status !== "PAID" &&
-        registration?.status !== "WAIVED"
-      )
-        return {
-          success: false as const,
-          error: "Pay the auction entrance fee before submitting a bid.",
-        };
+      const existingPendingBid = await tx.bid.findFirst({
+        where: {
+          auctionId,
+          bidderId: user.id,
+          status: "PENDING",
+          payment: { status: { in: ["PENDING", "UNDER_REVIEW"] } },
+        },
+        select: { id: true },
+      });
       if (existingPendingBid)
         return {
           success: false as const,
@@ -248,7 +216,7 @@ export async function approveBidPaymentAction(paymentId: string) {
         return { success: false as const, error: "Bid already processed." };
       }
 
-      const [auction, bidder, entryFee, registration] = await Promise.all([
+      const [auction, bidder] = await Promise.all([
         tx.auction.findUnique({
           where: { id: auctionId },
           include: {
@@ -266,63 +234,24 @@ export async function approveBidPaymentAction(paymentId: string) {
           where: { id: payment.bid.bidderId },
           select: { id: true, role: true, status: true, deletedAt: true, tenantId: true },
         }),
-        tx.buyerAuctionEntryFee.findUnique({
-          where: {
-            auctionId_buyerId: {
-              auctionId,
-              buyerId: payment.bid.bidderId,
-            },
-          },
-          select: { status: true },
-        }),
-        tx.buyerBidRegistration.findUnique({
-          where: {
-            auctionId_buyerId: {
-              auctionId,
-              buyerId: payment.bid.bidderId,
-            },
-          },
-          select: { status: true },
-        }),
       ]);
       if (!auction)
         return { success: false as const, error: "Auction not found." };
-      if (
-        !bidder ||
-        bidder.role !== "BUYER" ||
-        bidder.status !== "ACTIVE" ||
-        bidder.deletedAt
-      )
+      if (!bidder)
         return { success: false as const, error: "This bidder is no longer eligible." };
-      if (
-        bidder.tenantId &&
-        auction.listing.tenantId &&
-        bidder.tenantId !== auction.listing.tenantId
-      )
-        return { success: false as const, error: "This bidder is no longer eligible." };
-      if (
-        entryFee?.status !== "CONFIRMED" &&
-        registration?.status !== "PAID" &&
-        registration?.status !== "WAIVED"
-      )
-        return { success: false as const, error: "The bidder's entrance fee is not approved." };
 
       const now = new Date();
-      const eligibility = bidEligibility(
-        {
-          auctionStatus: auction.status,
-          listingStatus: auction.listing.status,
-          entryFeeStatus: auction.listing.entryFeeStatus,
-          startAt: auction.startAt,
-          endAt: auction.endAt,
-        },
+      const bidderAuth = await verifyBidderAuthorization(tx, {
+        user: bidder,
+        auction,
         now,
-      );
-      if (!eligibility.ok)
+      });
+      if (!bidderAuth.ok) {
         return {
           success: false as const,
-          error: `The bid can no longer be approved: ${eligibility.message}`,
+          error: `The bid cannot be approved: ${bidderAuth.error}`,
         };
+      }
 
       const boundary = bidBoundary({
         type: auction.type,

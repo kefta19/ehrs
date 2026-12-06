@@ -118,7 +118,7 @@ export async function confirmBuyerEntranceFee(o: {
       });
       if (moved.count !== 1) return { result: { status: "ALREADY" } };
 
-      // Create buyer bid registration record
+      // Create/update buyer bid registration entry-fee record (registration form still required!)
       await tx.buyerBidRegistration.upsert({
         where: {
           auctionId_buyerId: {
@@ -130,11 +130,22 @@ export async function confirmBuyerEntranceFee(o: {
           auctionId: fee.auctionId,
           buyerId: fee.buyerId,
           status: "PAID",
+          entryFeeStatus: "APPROVED",
+          applicationStatus: "INCOMPLETE",
           feeAmount: fee.amount,
+          currency: fee.currency,
+          paymentMethod: o.provider,
+          txRef: o.txRef,
+          paidAt: new Date(),
+          entryFeeReviewedAt: new Date(),
         },
         update: {
           status: "PAID",
+          entryFeeStatus: "APPROVED",
           feeAmount: fee.amount,
+          paymentMethod: o.provider,
+          paidAt: new Date(),
+          entryFeeReviewedAt: new Date(),
         },
       });
 
@@ -162,10 +173,10 @@ export async function confirmBuyerEntranceFee(o: {
   if (result.status === "CONFIRMED") {
     if (buyerId) {
       await notify(buyerId, {
-        type: "BUYER_ENTRANCE_FEE_CONFIRMED",
-        title: "Entrance fee confirmed - Ready to bid!",
-        body: "Your entrance fee has been confirmed. You can now place bids on this auction.",
-        link: `/auction/${auctionId}`,
+        type: "BUYER_ENTRY_FEE_APPROVED",
+        title: "Entry Fee Approved — Complete Bidder Registration",
+        body: "Your entry fee has been confirmed. Complete your bidder registration form to apply for bidding approval.",
+        link: `/auction/${auctionId}/register`,
       });
     }
     await notifyAdmins({

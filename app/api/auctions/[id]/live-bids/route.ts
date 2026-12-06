@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUserFromRequest } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { bidEligibility } from "@/lib/auction-eligibility";
+import { verifyBidderAuthorization } from "@/lib/bidder-authorization";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +23,7 @@ export async function GET(
       sellerId: true,
       startAt: true,
       endAt: true,
+      startingPrice: true,
       currentHighestBid: true,
       listing: {
         select: {
@@ -38,34 +39,11 @@ export async function GET(
 
   let authorized = user.role === "ADMIN" || auction.sellerId === user.id;
   if (user.role === "BUYER" && auction.sellerId !== user.id) {
-    const [entryFee, registration] = await Promise.all([
-      prisma.buyerAuctionEntryFee.findUnique({
-        where: { auctionId_buyerId: { auctionId, buyerId: user.id } },
-        select: { status: true },
-      }),
-      prisma.buyerBidRegistration.findUnique({
-        where: { auctionId_buyerId: { auctionId, buyerId: user.id } },
-        select: { status: true },
-      }),
-    ]);
-    const eligibility = bidEligibility(
-      {
-        auctionStatus: auction.status,
-        listingStatus: auction.listing.status,
-        entryFeeStatus: auction.listing.entryFeeStatus,
-        startAt: auction.startAt,
-        endAt: auction.endAt,
-      },
-      new Date(),
-    );
-    authorized =
-      eligibility.ok &&
-      (!user.tenantId ||
-        !auction.listing.tenantId ||
-        user.tenantId === auction.listing.tenantId) &&
-      (entryFee?.status === "CONFIRMED" ||
-        registration?.status === "PAID" ||
-        registration?.status === "WAIVED");
+    const bidderAuth = await verifyBidderAuthorization(prisma, {
+      user,
+      auction,
+    });
+    authorized = bidderAuth.ok;
   }
   if (!authorized)
     return NextResponse.json({ error: "You are not an authorized auction participant." }, { status: 403 });

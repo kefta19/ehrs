@@ -3,8 +3,6 @@ import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
 import { BrandingProvider } from "@/components/branding-provider";
-import { ThemeProvider } from "@/components/theme-provider";
-import { FloatingThemeToggle } from "@/components/theme-toggle";
 import { getRequestBranding } from "@/lib/branding";
 import { brandingStyleVars } from "@/lib/branding-shared";
 
@@ -36,12 +34,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       style={brandingStyleVars(branding) as React.CSSProperties}
     >
       <body className="min-h-full bg-background text-foreground transition-colors duration-200">
-        <ThemeProvider>
-          <BrandingProvider branding={branding}>
-            {children}
-            <FloatingThemeToggle />
-          </BrandingProvider>
-        </ThemeProvider>
+        <BrandingProvider branding={branding}>
+          {children}
+        </BrandingProvider>
       </body>
     </html>
   );

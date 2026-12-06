@@ -197,21 +197,15 @@ async function closeAuction(auctionId: string, now: Date) {
                 ],
               },
               {
-                OR: [
-                  {
-                    buyerRegistrations: {
-                      some: {
-                        auctionId,
-                        status: { in: ["PAID", "WAIVED"] },
-                      },
-                    },
+                buyerRegistrations: {
+                  some: {
+                    auctionId,
+                    entryFeeStatus: "APPROVED",
+                    applicationStatus: "APPROVED",
+                    identityVerified: true,
+                    depositStatus: "CONFIRMED",
                   },
-                  {
-                    buyerEntryFees: {
-                      some: { auctionId, status: "CONFIRMED" },
-                    },
-                  },
-                ],
+                },
               },
             ],
           },
@@ -343,6 +337,7 @@ export async function purgeOrphanMedia(olderThanMs = 24 * 60 * 60 * 1000) {
       createdAt: { lt: new Date(Date.now() - olderThanMs) },
       NOT: { id: { in: attachedIds } },
     },
+    select: { id: true, storageKey: true },
     take: 200,
   });
   for (const m of stale) await deleteFile(m.storageKey);

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -21,6 +22,7 @@ import {
   Phone,
   Send,
   ShieldCheck,
+  Users,
   Video,
   X,
   Loader2,
@@ -28,7 +30,16 @@ import {
 import { CountdownTimer } from "@/components/countdown-timer";
 import { AuctionNoticeRules } from "@/components/auction-notice-rules";
 import { ExpandableDescription } from "@/components/expandable-description";
-import { submitAuctionInquiryAction } from "@/app/actions/buyer";
+import {
+  placeBuyerBidAction,
+  submitAuctionInquiryAction,
+} from "@/app/actions/buyer";
+import { markApprovalDialogSeenAction } from "@/app/actions/bid-registration";
+import { BidderStatusDialog } from "@/components/bidder-status-dialog";
+import {
+  calculateBidderEntryFee,
+  calculateSecurityDeposit,
+} from "@/lib/bidder-registration-shared";
 import { isSocialVideoPostUrl } from "@/lib/social-video-url";
 import styles from "./auction-detail.module.css";
 
@@ -91,10 +102,27 @@ interface AuctionDetailClientProps {
   auction: AuctionDetail;
   user: CurrentUser | null;
   hasPaidEntranceFee: boolean;
+  hasEntryFeeApproved?: boolean;
+  entryFeeAmount?: number;
+  securityDepositAmount?: number;
   entranceFee: {
+    id?: string;
     status?: string;
+    entryFeeStatus?: string;
+    entryFeeNote?: string | null;
+    applicationStatus?: string;
+    identityVerified?: boolean;
+    depositStatus?: string;
+    correctionNote?: string | null;
     paymentProofUrl?: string | null;
     note?: string | null;
+    workflowStage?: string;
+    showApprovalPopup?: boolean;
+  } | null;
+  ownerMonitoring?: {
+    createdAt: string;
+    registeredBiddersCount: number;
+    totalApprovedBidsCount: number;
   } | null;
 }
 
@@ -193,11 +221,22 @@ export function AuctionDetailClient({
   auction,
   user,
   hasPaidEntranceFee,
+  hasEntryFeeApproved = false,
+  entryFeeAmount,
+  securityDepositAmount,
   entranceFee,
+  ownerMonitoring = null,
 }: AuctionDetailClientProps) {
   const router = useRouter();
   const [bidAmount, setBidAmount] = useState("");
   const [isPlacingBid, setIsPlacingBid] = useState(false);
+  const [bidPopup, setBidPopup] = useState<{
+    amount: number;
+    message: string;
+  } | null>(null);
+  const [showApprovalDialog, setShowApprovalDialog] = useState(
+    Boolean(entranceFee?.showApprovalPopup),
+  );
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [inquiryText, setInquiryText] = useState("");
   const [isSendingInquiry, setIsSendingInquiry] = useState(false);
@@ -295,6 +334,13 @@ export function AuctionDetailClient({
   const currentBid = Number(liveCurrentBid ?? auction.currentHighestBid);
   const startingPrice = Number(auction.startingPrice);
   const minBidIncrement = Number(auction.minBidIncrement);
+  const computedEntryFee =
+    entryFeeAmount ?? calculateBidderEntryFee(startingPrice);
+  const computedSecurityDeposit =
+    securityDepositAmount ?? calculateSecurityDeposit(startingPrice);
+  const workflowStage =
+    entranceFee?.workflowStage ??
+    (hasPaidEntranceFee ? "APPROVED_TO_BID" : "ENTRY_FEE_REQUIRED");
   const bidBoundary = currentBid > 0
     ? currentBid + (auction.type === "REVERSE" ? -minBidIncrement : minBidIncrement)
     : startingPrice;
@@ -310,7 +356,7 @@ export function AuctionDetailClient({
   ].slice(0, 8);
   const youtubeEmbedUrl = auction.listing.videoUrl ? getYouTubeEmbedUrl(auction.listing.videoUrl) : null;
 
-  const handlePlaceBid = (event: React.FormEvent<HTMLFormElement>) => {
+  const handlePlaceBid = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!user) {
       router.push(`/login?redirect=/auction/${auction.id}`);
@@ -322,17 +368,59 @@ export function AuctionDetailClient({
     }
     setMessage(null);
     const amount = Number(bidAmount);
-    if (!Number.isFinite(amount) || amount <= 0 || (auction.type === "REVERSE" ? amount > bidBoundary : amount < bidBoundary)) {
+    if (
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      (auction.type === "REVERSE" ? amount > bidBoundary : amount < bidBoundary)
+    ) {
       setMessage({
         type: "error",
-        text: auction.type === "REVERSE"
-          ? `Your bid must be no more than ${formatAmount(bidBoundary)} ETB.`
-          : `Your bid must be at least ${formatAmount(bidBoundary)} ETB.`,
+        text:
+          auction.type === "REVERSE"
+            ? `Your bid must be no more than ${formatAmount(bidBoundary)} ETB.`
+            : `Your bid must be at least ${formatAmount(bidBoundary)} ETB.`,
       });
       return;
     }
+
     setIsPlacingBid(true);
-    router.push(`/payment/bid?auctionId=${encodeURIComponent(auction.id)}&bidAmount=${encodeURIComponent(bidAmount)}`);
+    try {
+      const result = await placeBuyerBidAction(auction.id, bidAmount.trim());
+      if (!result.success) {
+        setMessage({
+          type: "error",
+          text: result.error || "Could not submit your bid.",
+        });
+        return;
+      }
+
+      setLiveCurrentBid(String(result.amount));
+      setLiveEndAt(result.endAt);
+      const nextBoundary =
+        result.amount +
+        (auction.type === "REVERSE" ? -minBidIncrement : minBidIncrement);
+      setBidAmount(nextBoundary > 0 ? String(nextBoundary) : "");
+      const popupMessage =
+        auction.type === "REVERSE"
+          ? "You are currently the lowest bidder. If you bid on this list, payment settlement will be completed after the deadline."
+          : "You are currently the highest bidder. If you bid on this list, you will pay the full amount of this bid after the deadline.";
+      setMessage({
+        type: "success",
+        text: popupMessage,
+      });
+      setBidPopup({
+        amount: result.amount,
+        message: popupMessage,
+      });
+      router.refresh();
+    } catch {
+      setMessage({
+        type: "error",
+        text: "Could not submit your bid. Please try again.",
+      });
+    } finally {
+      setIsPlacingBid(false);
+    }
   };
 
   const handleSendInquiry = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -359,15 +447,66 @@ export function AuctionDetailClient({
         <nav className={styles.breadcrumb} aria-label="Breadcrumb">
           <button
             type="button"
-            onClick={() => router.push(user?.role === "BUYER" ? "/buyer?tab=browse" : "/dashboard")}
+            onClick={() =>
+              router.push(
+                user?.role === "BUYER"
+                  ? "/buyer?tab=browse"
+                  : user?.role === "SELLER"
+                    ? "/seller?tab=auctions"
+                    : user?.role === "ADMIN"
+                      ? "/admin?tab=auctions"
+                      : "/dashboard",
+              )
+            }
             className={styles.backButton}
           >
             <ArrowLeft size={15} aria-hidden="true" />
-            Back to auctions
+            {user?.role === "SELLER" ? "Back to Manage Auctions" : "Back to auctions"}
           </button>
           <span className={styles.breadcrumbDivider}>/</span>
           <span>{auction.listing.category.name}</span>
         </nav>
+
+        {ownerMonitoring && (
+          <section
+            aria-label="Auction owner monitoring bar"
+            className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/80 px-4 py-3 text-xs text-slate-800 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-slate-100"
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="rounded-full bg-blue-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                {user?.role === "ADMIN" ? "Admin Monitoring" : "Owner Monitoring"}
+              </span>
+              <span>
+                Status: <strong>{auction.status}</strong>
+              </span>
+              <span>
+                Approved Bids: <strong>{ownerMonitoring.totalApprovedBidsCount}</strong>
+              </span>
+              <span>
+                Created: <strong>{formatDateTime(ownerMonitoring.createdAt)}</strong>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={
+                  user?.role === "ADMIN"
+                    ? "/admin?tab=auctions"
+                    : "/seller?tab=auctions"
+                }
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                Manage Auctions
+              </Link>
+              <Link
+                href={`/seller/auctions/${auction.id}/bidders`}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 font-semibold text-white shadow-sm hover:bg-blue-700"
+              >
+                <Users size={14} />
+                Manage Bidders ({ownerMonitoring.registeredBiddersCount})
+              </Link>
+            </div>
+          </section>
+        )}
 
         {auction.result?.reserveMet && auction.result.winnerReviewStatus === "PENDING" ? (
           <section className={`${styles.outcome} ${styles.outcomePending}`}>
@@ -462,6 +601,8 @@ export function AuctionDetailClient({
             <div className={styles.bidStats}>
               <div><span>Starting bid</span><strong>{formatAmount(startingPrice)} ETB</strong></div>
               <div><span>Minimum increment</span><strong>{formatAmount(minBidIncrement)} ETB</strong></div>
+              <div><span>Entry service fee</span><strong>{formatAmount(computedEntryFee)} ETB</strong></div>
+              <div><span>Security deposit (1.5%)</span><strong>{formatAmount(computedSecurityDeposit)} ETB</strong></div>
             </div>
             <div className={styles.timerRow}>
               <span className={styles.timerIcon}><Clock3 size={16} /></span>
@@ -473,6 +614,9 @@ export function AuctionDetailClient({
 
             {user?.role === "BUYER" && hasPaidEntranceFee && isActive && !hasEnded ? (
               <form onSubmit={handlePlaceBid} className={styles.bidForm}>
+                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                  <CheckCircle2 size={13} /> Approved Bidder · Eligible to Bid
+                </div>
                 <h2>{currentBid > 0 ? (auction.type === "REVERSE" ? "Lower your bid" : "Place your bid") : "Place your bid"}</h2>
                 <label htmlFor="bidAmount">Bid amount</label>
                 <div className={styles.bidInputWrap}>
@@ -491,23 +635,91 @@ export function AuctionDetailClient({
                 </div>
                 <p className={styles.bidHint}>{auction.type === "REVERSE" ? "Maximum" : "Minimum"} valid bid: {formatAmount(bidBoundary)} ETB</p>
                 <button type="submit" disabled={isPlacingBid} className={styles.primaryButton}>
-                  {isPlacingBid ? <><Loader2 size={16} className={styles.spin} /> Opening payment…</> : <><Gavel size={15} /> Continue to bid payment</>}
+                  {isPlacingBid ? (
+                    <>
+                      <Loader2 size={16} className={styles.spin} /> Submitting bid…
+                    </>
+                  ) : (
+                    <>
+                      <Gavel size={15} />{" "}
+                      {currentBid > 0
+                        ? auction.type === "REVERSE"
+                          ? "Lower bid"
+                          : "Increase bid"
+                        : "Place bid"}
+                    </>
+                  )}
                 </button>
-                <p className={styles.feeNote}><ShieldCheck size={14} /> Bid payment and participation fees are processed securely.</p>
-                {message && <p role="alert" className={styles.errorMessage}>{message.text}</p>}
+                <p className={styles.feeNote}><ShieldCheck size={14} /> Announces your bid immediately. Purchase payment is settled after the auction deadline if you win.</p>
+                {message && (
+                  <p
+                    role={message.type === "error" ? "alert" : "status"}
+                    className={message.type === "success" ? styles.successMessage : styles.errorMessage}
+                  >
+                    {message.text}
+                  </p>
+                )}
               </form>
             ) : user?.role === "BUYER" && !hasPaidEntranceFee ? (
               <div className={styles.participationBox}>
-                <h2><LockKeyhole size={17} /> Participation fee</h2>
-                {entranceFee?.status === "PENDING" ? (
-                  <p>Your payment proof is under review. Bidding opens after it is approved.
-                    {entranceFee.paymentProofUrl && <a href={entranceFee.paymentProofUrl} target="_blank" rel="noopener noreferrer">View submitted proof <ExternalLink size={12} /></a>}
+                <h2><LockKeyhole size={17} /> Bidder Participation</h2>
+                {workflowStage === "ENTRY_FEE_PENDING" ? (
+                  <>
+                    <p>
+                      Your entry-fee payment of <strong>{formatAmount(computedEntryFee)} ETB</strong> is currently <strong>PENDING</strong> admin verification. Bidder registration unlocks after approval.
+                      {entranceFee?.paymentProofUrl && (
+                        <> <a href={entranceFee.paymentProofUrl} target="_blank" rel="noopener noreferrer">View submitted proof <ExternalLink size={12} /></a></>
+                      )}
+                    </p>
+                  </>
+                ) : workflowStage === "ENTRY_FEE_REJECTED" ? (
+                  <>
+                    <p>
+                      Your previous entry-fee proof was rejected{entranceFee?.entryFeeNote || entranceFee?.note ? `: ${entranceFee.entryFeeNote || entranceFee.note}` : ". Please submit a new proof."}
+                    </p>
+                    <button type="button" onClick={handlePayEntranceFee} className={styles.primaryButton}>
+                      Resubmit Entry Fee Payment
+                    </button>
+                  </>
+                ) : workflowStage === "REGISTRATION_INCOMPLETE" ? (
+                  <>
+                    <p>
+                      Your entry fee is <strong>APPROVED</strong>! Complete the Professional Bidder Registration form &amp; 1.5% security deposit ({formatAmount(computedSecurityDeposit)} ETB) to apply for bidding approval.
+                    </p>
+                    <button type="button" onClick={() => router.push(`/auction/${auction.id}/register`)} className={styles.primaryButton}>
+                      Complete Bidder Registration
+                    </button>
+                  </>
+                ) : workflowStage === "REGISTRATION_CORRECTION" ? (
+                  <>
+                    <p>
+                      <strong>Correction requested:</strong> {entranceFee?.correctionNote || entranceFee?.note || "Please review your registration details and documents."}
+                    </p>
+                    <button type="button" onClick={() => router.push(`/auction/${auction.id}/register`)} className={styles.primaryButton}>
+                      Update &amp; Resubmit Registration
+                    </button>
+                  </>
+                ) : workflowStage === "REGISTRATION_PENDING" ? (
+                  <>
+                    <p>
+                      Your bidder registration is submitted and awaiting administrator review (<strong>PENDING_REVIEW</strong>). You will be notified once approved.
+                    </p>
+                    <button type="button" onClick={() => router.push(`/auction/${auction.id}/register`)} className={styles.secondaryButton}>
+                      View Application Status
+                    </button>
+                  </>
+                ) : workflowStage === "REGISTRATION_REJECTED" || workflowStage === "REGISTRATION_SUSPENDED" ? (
+                  <p>
+                    Your bidder application status is <strong>{entranceFee?.applicationStatus}</strong>.
+                    {entranceFee?.correctionNote || entranceFee?.note ? ` Reason: ${entranceFee.correctionNote || entranceFee.note}` : " Bidding is not authorized for this account."}
                   </p>
                 ) : (
                   <>
-                    <p>{entranceFee?.status === "REJECTED" ? `Your previous proof was rejected${entranceFee.note ? `: ${entranceFee.note}` : ". Please submit a new proof."}` : "Complete the participation fee requirement to bid in this auction."}</p>
+                    <p>
+                      To participate in bidding, pay the <strong>{formatAmount(computedEntryFee)} ETB</strong> platform entry fee and complete bidder registration.
+                    </p>
                     <button type="button" onClick={handlePayEntranceFee} className={styles.primaryButton}>
-                      {entranceFee?.status === "REJECTED" ? "Resubmit payment proof" : "Pay participation fee"}
+                      Pay Entry Fee to Bid
                     </button>
                   </>
                 )}
@@ -563,10 +775,32 @@ export function AuctionDetailClient({
                 <div><span className={`${styles.sectionIcon} ${styles.calendarIcon}`}><CalendarDays size={16} /></span><div><h2>Auction information</h2><p>Important dates and bidding terms</p></div></div>
               </div>
               <dl className={styles.auctionInfoGrid}>
+                <div><dt>Auction status</dt><dd>{auction.status}</dd></div>
+                {ownerMonitoring && (
+                  <div><dt>Created date</dt><dd>{formatDateTime(ownerMonitoring.createdAt)}</dd></div>
+                )}
                 <div><dt>Auction starts</dt><dd>{formatDateTime(auction.startAt)}</dd></div>
                 <div><dt>Auction ends</dt><dd>{formatDateTime(currentEndAt)}</dd></div>
-                <div><dt>Listing condition</dt><dd>{auction.listing.condition.replaceAll("_", " ").toLowerCase()}</dd></div>
+                <div><dt>Starting price</dt><dd>{formatAmount(startingPrice)} ETB</dd></div>
                 <div><dt>Minimum increment</dt><dd>{formatAmount(minBidIncrement)} ETB</dd></div>
+                <div><dt>Entry service fee</dt><dd>{formatAmount(computedEntryFee)} ETB</dd></div>
+                {ownerMonitoring && (
+                  <>
+                    <div>
+                      <dt>Total participating bidders</dt>
+                      <dd>
+                        <Link
+                          href={`/seller/auctions/${auction.id}/bidders`}
+                          className="font-semibold text-blue-600 underline hover:text-blue-700 dark:text-blue-400"
+                        >
+                          {ownerMonitoring.registeredBiddersCount} registered bidders
+                        </Link>
+                      </dd>
+                    </div>
+                    <div><dt>Total approved bids</dt><dd>{ownerMonitoring.totalApprovedBidsCount}</dd></div>
+                  </>
+                )}
+                <div><dt>Listing condition</dt><dd>{auction.listing.condition.replaceAll("_", " ").toLowerCase()}</dd></div>
                 <div className={styles.termsItem}><dt>Bidding terms</dt><dd>Bids must meet the minimum increment and are subject to participation fee approval.</dd></div>
               </dl>
             </section>
@@ -618,7 +852,7 @@ export function AuctionDetailClient({
                   {auction.listing.seller.phone && <a href={`tel:${auction.listing.seller.phone}`}><Phone size={14} />{auction.listing.seller.phone}</a>}
                 </div>
               )}
-              {user?.role === "BUYER" && hasPaidEntranceFee && (
+              {user?.role === "BUYER" && (hasPaidEntranceFee || hasEntryFeeApproved) && (
                 <div className={styles.inquiryBlock}>
                   <div className={styles.inquiryTitle}><Building2 size={15} /> Contact seller</div>
                   <form onSubmit={handleSendInquiry}>
@@ -667,6 +901,73 @@ export function AuctionDetailClient({
           <img className={styles.viewerImage} src={selectedImage.url} alt={`${auction.listing.title}, photo ${selectedImageIndex + 1}`} />
           {auction.listing.images.length > 1 && <button type="button" className={`${styles.viewerArrow} ${styles.viewerArrowRight}`} onClick={() => selectRelativeImage(1)} aria-label="Next photo"><ChevronRight size={28} /></button>}
           <p className={styles.viewerCaption}>{auction.listing.title} · {selectedImageIndex + 1} / {auction.listing.images.length}</p>
+        </div>
+      )}
+
+      <BidderStatusDialog
+        isOpen={showApprovalDialog}
+        variant="approved"
+        auctionTitle={auction.listing.title}
+        onClose={() => {
+          setShowApprovalDialog(false);
+          if (entranceFee?.id) {
+            void markApprovalDialogSeenAction(entranceFee.id);
+          }
+        }}
+        onAction={() => {
+          setShowApprovalDialog(false);
+          if (entranceFee?.id) {
+            void markApprovalDialogSeenAction(entranceFee.id);
+          }
+          document.getElementById("bidAmount")?.focus();
+        }}
+        actionLabel="Start Bidding"
+      />
+
+      {bidPopup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bid-response-dialog-title"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="relative bg-gradient-to-br from-emerald-600 via-emerald-600 to-teal-700 px-6 pb-6 pt-7 text-center text-white">
+              <button
+                type="button"
+                onClick={() => setBidPopup(null)}
+                aria-label="Close dialog"
+                className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white transition hover:bg-white/25"
+              >
+                <X size={18} />
+              </button>
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/20 ring-4 ring-white/25">
+                <CheckCircle2 size={30} className="text-white" />
+              </div>
+              <h3
+                id="bid-response-dialog-title"
+                className="text-xl font-extrabold"
+              >
+                Bid Submitted!
+              </h3>
+              <p className="mt-1 text-sm font-semibold text-emerald-100">
+                {formatAmount(bidPopup.amount)} ETB
+              </p>
+            </div>
+
+            <div className="space-y-5 p-6 text-center">
+              <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                {bidPopup.message}
+              </p>
+              <button
+                type="button"
+                onClick={() => setBidPopup(null)}
+                className="w-full rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-600/25 transition hover:bg-emerald-700"
+              >
+                OK, Got It
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </main>

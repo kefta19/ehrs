@@ -6,8 +6,6 @@ import {
   PackagePlus,
   Gavel,
   ShieldCheck,
-  CreditCard,
-  BarChart3,
   Bell,
   Users,
   Award,
@@ -30,15 +28,20 @@ import {
   Trash2,
   UserRound,
   Edit,
+  BarChart3,
+  CalendarDays,
+  ChevronDown,
+  Clock3,
+  UserCheck,
+  WalletCards,
+  Zap,
 } from "lucide-react";
 import { ETHomeLogo } from "./ethome-brand";
 import { LogoutButton } from "./logout-button";
-import { ThemeToggle } from "./theme-toggle";
 import { PaymentMethodDialog } from "./payment-method-dialog";
 import { WorkflowSuccessDialog } from "./workflow-success-dialog";
 import { AnimatedInput } from "./animated-input";
 import {
-  cancelAuctionAction,
   replyToBuyerInquiryAction,
 } from "@/app/actions/seller";
 import {
@@ -47,10 +50,10 @@ import {
   markNotificationReadAction,
 } from "@/app/actions/buyer";
 import { ListingWizard } from "./listing-wizard";
+import { ManageAuctionsPanel } from "./manage-auctions-panel";
 import { Pagination } from "./pagination";
 import { CountdownTimer } from "./countdown-timer";
 import {
-  auctionStatusMeta,
   listingStatusMeta,
   TONE_CLASS,
 } from "@/lib/status-labels";
@@ -154,8 +157,15 @@ type Auction = {
   type?: "FORWARD" | "REVERSE";
   status?: string;
   startingPrice?: number | string;
+  minBidIncrement?: number | string;
   currentHighestBid?: number | string;
   entryFeeStatus?: string;
+  requiredBidderEntryFee?: number;
+  registeredBiddersCount?: number;
+  approvedBiddersCount?: number;
+  approvedBidsCount?: number;
+  totalBidsCount?: number;
+  createdAt?: string;
   entryFees?: Array<{
     status: string;
     amount: number | string;
@@ -163,8 +173,12 @@ type Auction = {
   }>;
   bids?: Bid[];
   listing?: {
+    id?: string;
     title?: string;
+    description?: string;
+    status?: string;
     city?: string;
+    region?: string;
     category?: ListingCategory;
     images?: ListingImage[];
     [key: string]: unknown;
@@ -217,7 +231,13 @@ export function ProviderDashboardClient({
   auctions: Auction[];
   categories: Category[];
   notifications: Notification[];
-  initialTab?: "notifications" | "account";
+  initialTab?:
+    | "dashboard"
+    | "listings"
+    | "auctions"
+    | "winners"
+    | "notifications"
+    | "account";
 }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<
@@ -226,10 +246,7 @@ export function ProviderDashboardClient({
     | "create-listing"
     | "auctions"
     | "create-auction"
-    | "bids"
     | "winners"
-    | "payments"
-    | "reports"
     | "notifications"
     | "account"
   >(initialTab ?? "dashboard");
@@ -255,14 +272,6 @@ export function ProviderDashboardClient({
   const [inquiryReplyFeedback, setInquiryReplyFeedback] = useState<
     Record<string, { success: boolean; message: string }>
   >({});
-  const [selectedBid, setSelectedBid] = useState<
-    | (Bid & {
-        auctionTitle: string;
-        auctionStatus?: string;
-        auctionEndAt?: string;
-      })
-    | null
-  >(null);
   const handleReplyToInquiry = async (
     event: React.FormEvent<HTMLFormElement>,
     ticketId: string,
@@ -360,6 +369,17 @@ export function ProviderDashboardClient({
   const activeAuctions = auctions.filter((a) => a.status === "ACTIVE");
   const scheduledAuctions = auctions.filter((a) => a.status === "SCHEDULED");
   const completedAuctions = auctions.filter((a) => a.status === "COMPLETED");
+  const [dateRange, setDateRange] = useState<
+    "TODAY" | "7_DAYS" | "30_DAYS" | "90_DAYS"
+  >("30_DAYS");
+  const [dashboardNow, setDashboardNow] = useState(() => new Date());
+  useEffect(() => {
+    const interval = window.setInterval(
+      () => setDashboardNow(new Date()),
+      30_000,
+    );
+    return () => window.clearInterval(interval);
+  }, []);
 
   // All bids across seller's auctions
   const allBids: Array<
@@ -382,15 +402,64 @@ export function ProviderDashboardClient({
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     );
 
-  // Unique bidders
-  const uniqueBidders = Array.from(new Set(allBids.map((b) => b.bidderId)));
-
   // Total sales volume
   const totalSales = completedAuctions.reduce(
     (sum, a) =>
       sum + Number(a.result?.winningAmount || a.currentHighestBid || 0),
     0,
   );
+  const rangeDays =
+    dateRange === "TODAY"
+      ? 1
+      : dateRange === "7_DAYS"
+        ? 7
+        : dateRange === "30_DAYS"
+          ? 30
+          : 90;
+  const rangeStart = new Date(dashboardNow);
+  rangeStart.setHours(0, 0, 0, 0);
+  rangeStart.setDate(rangeStart.getDate() - (rangeDays - 1));
+  const rangeAuctions = auctions.filter(
+    (auction) =>
+      !auction.createdAt ||
+      new Date(auction.createdAt).getTime() >= rangeStart.getTime(),
+  );
+  const rangeBids = allBids.filter(
+    (bid) => new Date(bid.createdAt).getTime() >= rangeStart.getTime(),
+  );
+  const uniqueBidderIds = new Set(
+    allBids
+      .map((bid) => bid.bidderId)
+      .filter((bidderId): bidderId is string => Boolean(bidderId)),
+  );
+  const pendingSettlements = completedAuctions.reduce(
+    (sum, auction) =>
+      sum +
+      (!auction.result?.isSettled
+        ? Number(auction.result?.depositDue || auction.result?.winningAmount || 0)
+        : 0),
+    0,
+  );
+  const completedSettlements = completedAuctions.reduce(
+    (sum, auction) =>
+      sum +
+      (auction.result?.isSettled
+        ? Number(auction.result?.depositDue || auction.result?.winningAmount || 0)
+        : 0),
+    0,
+  );
+  const bidSpark = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(dashboardNow);
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() - (6 - index));
+    const nextDay = new Date(day);
+    nextDay.setDate(nextDay.getDate() + 1);
+    return allBids.filter((bid) => {
+      const submittedAt = new Date(bid.createdAt).getTime();
+      return submittedAt >= day.getTime() && submittedAt < nextDay.getTime();
+    }).length;
+  });
+  const sparkMax = Math.max(1, ...bidSpark);
 
   // Pagination States for Seller Tabs
   const [listingsPage, setListingsPage] = useState(1);
@@ -400,24 +469,6 @@ export function ProviderDashboardClient({
   const paginatedListings = localListings.slice(
     (listingsPage - 1) * listingsPageSize,
     listingsPage * listingsPageSize,
-  );
-
-  const [auctionsPage, setAuctionsPage] = useState(1);
-  const [auctionsPageSize, setAuctionsPageSize] = useState(6);
-  const auctionsTotal = auctions.length;
-  const auctionsTotalPages = Math.max(1, Math.ceil(auctionsTotal / auctionsPageSize));
-  const paginatedAuctions = auctions.slice(
-    (auctionsPage - 1) * auctionsPageSize,
-    auctionsPage * auctionsPageSize,
-  );
-
-  const [bidsPage, setBidsPage] = useState(1);
-  const [bidsPageSize, setBidsPageSize] = useState(10);
-  const bidsTotal = allBids.length;
-  const bidsTotalPages = Math.max(1, Math.ceil(bidsTotal / bidsPageSize));
-  const paginatedBids = allBids.slice(
-    (bidsPage - 1) * bidsPageSize,
-    bidsPage * bidsPageSize,
   );
 
   const wonAuctionsList = auctions.filter((a) => a.status === "COMPLETED" || a.result);
@@ -543,23 +594,6 @@ export function ProviderDashboardClient({
               </button>
 
               <button
-                onClick={() => selectTab("bids")}
-                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 font-medium transition-all ${
-                  activeTab === "bids"
-                    ? "bg-blue-600 text-white shadow-sm"
-                    : "text-slate-400 hover:bg-[#12233f] hover:text-white"
-                }`}
-              >
-                <div className="flex items-center gap-3.5">
-                  <TrendingUp size={16} />
-                  <span>Monitor Bids</span>
-                </div>
-                <span className="rounded-full bg-purple-500/20 px-2 py-0.5 text-xs text-purple-300">
-                  {allBids.length}
-                </span>
-              </button>
-
-              <button
                 onClick={() => selectTab("winners")}
                 className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-medium transition-all ${
                   activeTab === "winners"
@@ -576,30 +610,6 @@ export function ProviderDashboardClient({
               <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
                 Business & Account
               </div>
-              <button
-                onClick={() => selectTab("payments")}
-                className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-medium transition-all ${
-                  activeTab === "payments"
-                    ? "bg-blue-600 text-white shadow-sm"
-                    : "text-slate-400 hover:bg-[#12233f] hover:text-white"
-                }`}
-              >
-                <CreditCard size={16} />
-                <span>Escrow & Settlements</span>
-              </button>
-
-              <button
-                onClick={() => selectTab("reports")}
-                className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-medium transition-all ${
-                  activeTab === "reports"
-                    ? "bg-blue-600 text-white shadow-sm"
-                    : "text-slate-400 hover:bg-[#12233f] hover:text-white"
-                }`}
-              >
-                <BarChart3 size={16} />
-                <span>Reports & Analytics</span>
-              </button>
-
               <button
                 onClick={() => selectTab("notifications")}
                 className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 font-medium transition-all ${
@@ -658,10 +668,7 @@ export function ProviderDashboardClient({
               {activeTab === "create-listing" && "Add New Auction Item"}
               {activeTab === "create-auction" && "Schedule Auction"}
               {activeTab === "auctions" && "Manage Scheduled & Live Auctions"}
-              {activeTab === "bids" && "Real-Time Bid Monitor"}
               {activeTab === "winners" && "Winning Bidders & Conveyance"}
-              {activeTab === "payments" && "Escrow Deposits & Payouts"}
-              {activeTab === "reports" && "Sales & Conversion Analytics"}
               {activeTab === "notifications" && "Seller Alerts"}
               {activeTab === "account" && "Manage Account"}
             </h1>
@@ -692,12 +699,11 @@ export function ProviderDashboardClient({
                 </span>
               )}
             </button>
-            <ThemeToggle />
             <button
               onClick={openListingWizard}
               className="hidden sm:flex items-center gap-2 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow hover:bg-blue-700 transition-colors"
             >
-              <Plus size={16} /> Add Auction Item
+              <Plus size={16} /> Create New Auction
             </button>
 
             <div className="relative">
@@ -756,87 +762,117 @@ export function ProviderDashboardClient({
           {/* ══════════════════ TAB 1: OVERVIEW ══════════════════ */}
           {activeTab === "dashboard" && (
             <div className="space-y-6">
-              {/* Stat Cards */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                      <PackagePlus size={20} />
-                    </div>
-                    <span className="text-xs font-semibold text-slate-400">
-                      Total Items
-                    </span>
-                  </div>
-                  <div className="mt-3">
-                    <div className="text-xs font-medium text-slate-500">
-                      My Listings
-                    </div>
-                    <div className="text-xl font-bold text-slate-900 mt-1">
-                      {listings.length}
-                    </div>
-                  </div>
+              <section className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+                <div>
+                  <p className="text-sm font-medium text-slate-500">
+                    {dashboardNow.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
+                    <span className="mx-2 text-slate-300">·</span>
+                    {dashboardNow.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+                  </p>
+                  <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white">
+                    Welcome back, {user.name.split(" ")[0]}
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-500">
+                    {activeAuctions.length} active · {scheduledAuctions.length} upcoming · {rangeBids.length} bids in this period
+                  </p>
                 </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="relative">
+                    <CalendarDays className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                    <select
+                      value={dateRange}
+                      onChange={(event) => setDateRange(event.target.value as typeof dateRange)}
+                      className="h-10 appearance-none rounded-xl border border-slate-200 bg-white pl-9 pr-9 text-xs font-semibold text-slate-700 shadow-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      <option value="TODAY">Today</option>
+                      <option value="7_DAYS">Last 7 Days</option>
+                      <option value="30_DAYS">Last 30 Days</option>
+                      <option value="90_DAYS">Last 90 Days</option>
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                  </label>
+                  <button onClick={openListingWizard} className="flex h-10 items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-bold text-white shadow-sm shadow-blue-600/20 hover:bg-blue-700">
+                    <Plus size={16} /> Create New Auction
+                  </button>
+                </div>
+              </section>
 
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                      <Gavel size={20} />
-                    </div>
-                    <span className="text-xs font-semibold text-emerald-600">
-                      Live Now
-                    </span>
-                  </div>
-                  <div className="mt-3">
-                    <div className="text-xs font-medium text-slate-500">
-                      Active Auctions
-                    </div>
-                    <div className="text-xl font-bold text-slate-900 mt-1">
-                      {activeAuctions.length}
-                    </div>
-                  </div>
-                </div>
+              <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {[
+                  { label: "Total Auctions", value: rangeAuctions.length, icon: Gavel, tone: "blue", target: "auctions" },
+                  { label: "Active Auctions", value: activeAuctions.length, icon: Zap, tone: "emerald", target: "auctions" },
+                  { label: "Upcoming Auctions", value: scheduledAuctions.length, icon: Clock3, tone: "purple", target: "auctions" },
+                  { label: "Completed Auctions", value: completedAuctions.length, icon: CheckCircle2, tone: "cyan", target: "winners" },
+                  { label: "Total Bids Received", value: rangeBids.length, icon: TrendingUp, tone: "amber", target: "auctions", spark: true },
+                  { label: "Unique Bidders", value: uniqueBidderIds.size, icon: UserCheck, tone: "indigo", target: "auctions" },
+                  { label: "Gross Auction Volume", value: `${totalSales.toLocaleString()} ETB`, icon: DollarSign, tone: "rose", target: "winners" },
+                  { label: "Pending Settlements", value: `${pendingSettlements.toLocaleString()} ETB`, icon: WalletCards, tone: "orange", target: "winners" },
+                ].map((card) => {
+                  const Icon = card.icon;
+                  const toneClasses: Record<string, string> = {
+                    blue: "bg-blue-50 text-blue-600", emerald: "bg-emerald-50 text-emerald-600",
+                    purple: "bg-purple-50 text-purple-600", cyan: "bg-cyan-50 text-cyan-600",
+                    amber: "bg-amber-50 text-amber-600", indigo: "bg-indigo-50 text-indigo-600",
+                    rose: "bg-rose-50 text-rose-600", orange: "bg-orange-50 text-orange-600",
+                  };
+                  return (
+                    <button
+                      key={card.label}
+                      type="button"
+                      onClick={() => selectTab(card.target as typeof activeTab)}
+                      className="group rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+                    >
+                      <div className="flex items-start justify-between">
+                        <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${toneClasses[card.tone]}`}><Icon size={18} /></div>
+                        {card.spark && (
+                          <svg viewBox="0 0 84 32" className="h-8 w-20" aria-label="Bids over the last 7 days">
+                            <polyline points={bidSpark.map((value, index) => `${(index * 84) / 6},${30 - (value / sparkMax) * 26}`).join(" ")} fill="none" stroke="var(--primary-color)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        )}
+                      </div>
+                      <div className="mt-4 text-xs font-medium text-slate-500">{card.label}</div>
+                      <div className="mt-1 text-xl font-bold tracking-tight text-slate-950 dark:text-white">{card.value}</div>
+                    </button>
+                  );
+                })}
+              </section>
 
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              {scheduledAuctions.length > 0 && (
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                   <div className="flex items-center justify-between">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-50 text-purple-600">
-                      <TrendingUp size={20} />
+                    <div>
+                      <h3 className="font-bold text-slate-950 dark:text-white">Upcoming Auctions</h3>
+                      <p className="mt-1 text-xs text-slate-500">Scheduled auctions and publication status</p>
                     </div>
-                    <span className="text-xs font-semibold text-purple-600">
-                      Bids Placed
-                    </span>
+                    <button onClick={() => selectTab("auctions")} className="text-xs font-bold text-blue-600">Manage all</button>
                   </div>
-                  <div className="mt-3">
-                    <div className="text-xs font-medium text-slate-500">
-                      Total Bids Received
-                    </div>
-                    <div className="text-xl font-bold text-slate-900 mt-1">
-                      {allBids.length}
-                    </div>
+                  <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {scheduledAuctions.slice(0, 3).map((auction) => (
+                      <button
+                        key={auction.id}
+                        type="button"
+                        onClick={() => selectTab("auctions")}
+                        className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-left transition hover:border-blue-300 hover:bg-blue-50/40 dark:border-slate-800 dark:hover:bg-slate-800"
+                      >
+                        <img src={auction.listing?.images?.[0]?.url || "/auction-fallback.jpg"} alt="" className="h-14 w-14 rounded-lg object-cover" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">{auction.listing?.title}</span>
+                          <span className="mt-1 block text-[11px] text-slate-500">
+                            {auction.startAt
+                              ? new Date(auction.startAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+                              : "Start date unavailable"}
+                          </span>
+                          <span className="mt-1 block text-[11px] font-semibold text-purple-600">Scheduled</span>
+                        </span>
+                        <Clock3 size={15} className="shrink-0 text-slate-400" />
+                      </button>
+                    ))}
                   </div>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-                      <DollarSign size={20} />
-                    </div>
-                    <span className="text-xs font-semibold text-amber-600">
-                      Settled
-                    </span>
-                  </div>
-                  <div className="mt-3">
-                    <div className="text-xs font-medium text-slate-500">
-                      Gross Sales Volume
-                    </div>
-                    <div className="text-xl font-bold text-slate-900 mt-1">
-                      {totalSales.toLocaleString()} ETB
-                    </div>
-                  </div>
-                </div>
-              </div>
+                </section>
+              )}
 
               {/* Active Auctions Live Board */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+              <div className="mx-auto w-full max-w-6xl rounded-2xl border border-slate-200 bg-white p-3 shadow-sm space-y-3 sm:p-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-slate-900">
                     Live Active Auctions
@@ -849,13 +885,13 @@ export function ProviderDashboardClient({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="grid grid-cols-1 justify-items-center gap-2 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                   {activeAuctions.map((auc) => (
                     <div
                       key={auc.id}
-                      className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm transition-all hover:shadow-md"
+                      className="group flex w-full max-w-[300px] flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
                     >
-                      <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
+                      <div className="relative aspect-[16/6] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
                         <img
                           src={
                             auc.listing?.images?.[0]?.url ||
@@ -864,15 +900,15 @@ export function ProviderDashboardClient({
                           alt={auc.listing?.title}
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                         />
-                        <div className="absolute left-3 top-3">
-                          <span className="flex items-center gap-1.5 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow">
-                            <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+                        <div className="absolute left-2 top-2">
+                          <span className="flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white shadow">
+                            <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
                             Live Auction
                           </span>
                         </div>
                       </div>
 
-                      <div className="p-4 space-y-2">
+                      <div className="p-2.5 space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="font-bold text-slate-900 dark:text-white text-sm line-clamp-1 flex-1">
                             {auc.listing?.title}
@@ -893,19 +929,19 @@ export function ProviderDashboardClient({
                         <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                           <div className="space-y-1.5 text-xs">
                             <div className="grid grid-cols-2 gap-1">
-                              <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                              <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-1.5 py-1 rounded">
                                 <span className="text-slate-500 dark:text-slate-400">Bidders:</span>
-                                <span className="font-semibold text-slate-700 dark:text-slate-300">{auc.bids?.length || 0}</span>
+                                <span className="font-semibold text-slate-700 dark:text-slate-300">{auc.registeredBiddersCount ?? 0}</span>
                               </div>
-                              <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                              <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-1.5 py-1 rounded">
                                 <span className="text-slate-500 dark:text-slate-400">Min Increment:</span>
                                 <span className="font-semibold text-slate-700 dark:text-slate-300">{Number(auc.minBidIncrement).toLocaleString()} ETB</span>
                               </div>
-                              <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                              <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-1.5 py-1 rounded">
                                 <span className="text-slate-500 dark:text-slate-400">Max Increment:</span>
                                 <span className="font-semibold text-slate-700 dark:text-slate-300">500,000 ETB</span>
                               </div>
-                              <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded">
+                              <div className="flex justify-between bg-slate-50 dark:bg-slate-800/50 px-1.5 py-1 rounded">
                                 <span className="text-slate-500 dark:text-slate-400">Initial Price:</span>
                                 <span className="font-semibold text-slate-700 dark:text-slate-300">{Number(auc.startingPrice).toLocaleString()} ETB</span>
                               </div>
@@ -942,6 +978,98 @@ export function ProviderDashboardClient({
                 </div>
               </div>
 
+              <section className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,.75fr)]">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-bold text-slate-950 dark:text-white">Bidding Activity</h3>
+                      <p className="mt-1 text-xs text-slate-500">Bid submissions over the last 7 days</p>
+                    </div>
+                    <BarChart3 size={18} className="text-slate-400" />
+                  </div>
+                  <div className="mt-5 flex h-44 items-end gap-2 rounded-xl border border-slate-100 px-3 pb-3 pt-6 dark:border-slate-800">
+                    {bidSpark.map((value, index) => (
+                      <div key={index} className="flex h-full flex-1 flex-col justify-end gap-2 text-center">
+                        <div className="relative mx-auto w-full max-w-10 rounded-t-md bg-blue-100 dark:bg-blue-950">
+                          <div className="absolute bottom-0 w-full rounded-t-md bg-blue-600" style={{ height: `${(value / sparkMax) * 100}%`, minHeight: value ? 6 : 0 }} />
+                        </div>
+                        <span className="text-[10px] font-medium text-slate-400">
+                          {new Date(dashboardNow.getFullYear(), dashboardNow.getMonth(), dashboardNow.getDate() - (6 - index)).toLocaleDateString("en-US", { weekday: "short" })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-bold text-slate-950 dark:text-white">Financial Overview</h3>
+                      <p className="mt-1 text-xs text-slate-500">Winning bid value, not received income</p>
+                    </div>
+                    <WalletCards size={18} className="text-slate-400" />
+                  </div>
+                  <div className="mt-5 space-y-3">
+                    <div className="flex items-center justify-between rounded-xl bg-slate-50 p-3 dark:bg-slate-950">
+                      <span className="text-xs text-slate-500">Gross auction volume</span>
+                      <strong className="text-sm text-slate-900 dark:text-white">{totalSales.toLocaleString()} ETB</strong>
+                    </div>
+                    <div className="flex items-center justify-between rounded-xl bg-slate-50 p-3 dark:bg-slate-950">
+                      <span className="text-xs text-slate-500">Pending settlements</span>
+                      <strong className="text-sm text-amber-600">{pendingSettlements.toLocaleString()} ETB</strong>
+                    </div>
+                    <div className="flex items-center justify-between rounded-xl bg-slate-50 p-3 dark:bg-slate-950">
+                      <span className="text-xs text-slate-500">Completed settlements</span>
+                      <strong className="text-sm text-emerald-600">{completedSettlements.toLocaleString()} ETB</strong>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,.75fr)]">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-slate-950 dark:text-white">Unread Notifications</h3>
+                    <button onClick={() => selectTab("notifications")} className="text-xs font-bold text-blue-600">View all</button>
+                  </div>
+                  <div className="mt-4 space-y-3">
+                    {notifications.filter((notification) => !notification.readAt).slice(0, 4).map((notification) => (
+                      <button key={notification.id} onClick={() => selectTab("notifications")} className="flex w-full items-start gap-3 text-left">
+                        <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-blue-600" />
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">{notification.title}</span>
+                          <span className="mt-1 block text-[11px] text-slate-500">{new Date(notification.createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+                        </span>
+                      </button>
+                    ))}
+                    {notifications.filter((notification) => !notification.readAt).length === 0 && (
+                      <p className="rounded-xl bg-slate-50 py-8 text-center text-xs text-slate-500 dark:bg-slate-950">No unread notifications.</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                  <h3 className="font-bold text-slate-950 dark:text-white">Quick Actions</h3>
+                  <div className="mt-4 grid grid-cols-2 gap-2">
+                    {[
+                      { label: "Create auction", icon: Plus, action: openListingWizard },
+                      { label: "Manage auctions", icon: Gavel, action: () => selectTab("auctions") },
+                      { label: "Winning bidders", icon: Award, action: () => selectTab("winners") },
+                      { label: "Notifications", icon: Bell, action: () => selectTab("notifications") },
+                      { label: "Manage account", icon: UserRound, action: () => selectTab("account") },
+                      { label: "My listings", icon: PackagePlus, action: () => selectTab("listings") },
+                    ].map((action) => {
+                      const Icon = action.icon;
+                      return (
+                        <button key={action.label} type="button" onClick={action.action} className="flex min-h-20 flex-col items-start justify-between rounded-xl border border-slate-200 p-3 text-left text-xs font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-800 dark:text-slate-200 dark:hover:bg-slate-800">
+                          <Icon size={17} /><span>{action.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+
               {/* Recent Bids Feed */}
               <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
                 <div className="flex items-center justify-between">
@@ -949,10 +1077,10 @@ export function ProviderDashboardClient({
                     Latest Bids on Your Items
                   </h3>
                   <button
-                    onClick={() => setActiveTab("bids")}
+                    onClick={() => setActiveTab("auctions")}
                     className="text-xs font-semibold text-blue-600 hover:text-blue-700"
                   >
-                    View All Bids &rarr;
+                    Manage Auctions &rarr;
                   </button>
                 </div>
 
@@ -971,7 +1099,7 @@ export function ProviderDashboardClient({
                             {b.auctionTitle}
                           </span>
                           <span className="text-slate-400 text-[11px]">
-                            Bidder: {b.bidderId?.slice(0, 8)}...
+                            Bidder: {b.bidder?.name || `Authorized bidder ${b.bidderId?.slice(0, 8)}`}
                           </span>
                         </div>
                       </div>
@@ -980,7 +1108,16 @@ export function ProviderDashboardClient({
                           {Number(b.amount).toLocaleString()} ETB
                         </span>
                         <span className="text-slate-400 text-[10px]">
-                          {new Date(b.createdAt).toLocaleTimeString()}
+                          {new Date(b.createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                        </span>
+                        <span className={`mt-1 block text-[10px] font-bold ${
+                          b.status === "APPROVED"
+                            ? "text-emerald-600"
+                            : b.status === "REJECTED"
+                              ? "text-rose-600"
+                              : "text-amber-600"
+                        }`}>
+                          {b.status}
                         </span>
                       </div>
                     </div>
@@ -1149,217 +1286,14 @@ export function ProviderDashboardClient({
 
           {/* ══════════════════ TAB 3: MANAGE AUCTIONS ══════════════════ */}
           {activeTab === "auctions" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900">
-                    Manage Auctions
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Schedule, monitor, and configure parameters for your
-                    auctions.
-                  </p>
-                </div>
-                <button
-                  onClick={() => openAuctionWizard()}
-                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-blue-700"
-                >
-                  Schedule New Auction
-                </button>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-slate-400">
-                      <th className="pb-3 font-semibold">Item Title</th>
-                      <th className="pb-3 font-semibold">Starting Price</th>
-                      <th className="pb-3 font-semibold">Current High Bid</th>
-                      <th className="pb-3 font-semibold">Status</th>
-                      <th className="pb-3 font-semibold">Entry Fee</th>
-                      <th className="pb-3 font-semibold">Dates</th>
-                      <th className="pb-3 font-semibold text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {paginatedAuctions.map((auc) => (
-                      <tr key={auc.id} className="hover:bg-slate-50">
-                        <td className="py-3 font-semibold text-slate-900">
-                          {auc.listing?.title}
-                        </td>
-                        <td className="py-3 font-medium text-slate-700">
-                          {Number(auc.startingPrice).toLocaleString()} ETB
-                        </td>
-                        <td className="py-3 font-bold text-blue-600">
-                          {Number(auc.currentHighestBid || 0).toLocaleString()}{" "}
-                          ETB
-                        </td>
-                        <td className="py-3">
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${TONE_CLASS[auctionStatusMeta(auc.status || "DRAFT").tone]}`}
-                          >
-                            {" "}
-                            {auctionStatusMeta(auc.status || "DRAFT").label}
-                          </span>
-                        </td>
-                        <td className="py-3">
-                          <span className="font-semibold">
-                            {auc.entryFees?.[0]?.status ??
-                              auc.entryFeeStatus ??
-                              "UNPAID"}
-                          </span>
-                          {auc.entryFees?.[0] && (
-                            <span className="block text-slate-500">
-                              {Number(auc.entryFees[0].amount).toLocaleString()}{" "}
-                              {auc.entryFees[0].currency}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 text-slate-500">
-                          {auc.startAt
-                            ? new Date(auc.startAt).toLocaleDateString()
-                            : "N/A"}{" "}
-                          -{" "}
-                          {auc.endAt
-                            ? new Date(auc.endAt).toLocaleDateString()
-                            : "N/A"}
-                        </td>
-                        <td className="py-3 text-right">
-                          {auc.status === "PENDING_APPROVAL" &&
-                            auc.listing?.status === "APPROVED" &&
-                            (auc.entryFees?.[0]?.status === "UNPAID" ||
-                              auc.entryFees?.[0]?.status === "PENDING") && (
-                              <button
-                                onClick={() => {
-                                  setShowPaymentDialog(true);
-                                }}
-                                className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700 mr-2 transition shadow-lg shadow-emerald-500/30"
-                              >
-                                Pay Entry Fee
-                              </button>
-                            )}
-                          {(auc.status === "PENDING_APPROVAL" ||
-                            auc.status === "SCHEDULED") &&
-                            auc.bids?.length === 0 && (
-                              <button
-                                onClick={() => {
-                                  startTransition(async () => {
-                                    await cancelAuctionAction(auc.id);
-                                  });
-                                }}
-                                className="text-rose-600 hover:text-rose-700 font-semibold"
-                              >
-                                Cancel
-                              </button>
-                            )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <Pagination
-                currentPage={auctionsPage}
-                totalPages={auctionsTotalPages}
-                totalItems={auctionsTotal}
-                pageSize={auctionsPageSize}
-                onPageChange={setAuctionsPage}
-                onPageSizeChange={setAuctionsPageSize}
-                pageSizeOptions={[6, 10, 20]}
-                itemName="auctions"
-                className="mt-4 pt-3 border-t border-slate-100"
-              />
-            </div>
+            <ManageAuctionsPanel
+              auctions={auctions}
+              onScheduleNew={() => openAuctionWizard()}
+              onPaySellerFee={() => setShowPaymentDialog(true)}
+            />
           )}
 
-          {/* ══════════════════ TAB 4: MONITOR BIDS ══════════════════ */}
-          {activeTab === "bids" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-6">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  Real-Time Bids & Bidders Feed
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Comprehensive audit of every bid submitted on your auctions.
-                </p>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-slate-400">
-                      <th className="pb-3 font-semibold">Auction Item</th>
-                      <th className="pb-3 font-semibold">Bidder ID</th>
-                      <th className="pb-3 font-semibold">Bid Amount</th>
-                      <th className="pb-3 font-semibold">Bid Status</th>
-                      <th className="pb-3 font-semibold">Timestamp</th>
-                      <th className="pb-3 text-right font-semibold">Details</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {paginatedBids.map((b) => (
-                      <tr key={b.id} className="hover:bg-slate-50">
-                        <td className="py-3 font-semibold text-slate-900">
-                          {b.auctionTitle}
-                        </td>
-                        <td className="py-3 text-slate-700">
-                          <span className="block font-semibold">
-                            {b.bidder?.name || "Unknown bidder"}
-                          </span>
-                          <span className="block text-[11px] text-slate-500">
-                            {b.bidder?.email || b.bidderId}
-                          </span>
-                        </td>
-                        <td className="py-3 font-bold text-slate-900">
-                          {Number(b.amount).toLocaleString()} ETB
-                        </td>
-                        <td className="py-3">
-                          <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-700">
-                            {b.status}
-                          </span>
-                        </td>
-                        <td className="py-3 text-slate-400">
-                          {new Date(b.createdAt).toLocaleString()}
-                        </td>
-                        <td className="py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedBid(b)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 px-3 py-1.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
-                          >
-                            <Eye size={13} /> View details
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {allBids.length === 0 && (
-                      <tr>
-                        <td
-                          colSpan={6}
-                          className="py-8 text-center text-sm text-slate-500"
-                        >
-                          No bids have been placed on your auctions yet.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              <Pagination
-                currentPage={bidsPage}
-                totalPages={bidsTotalPages}
-                totalItems={bidsTotal}
-                pageSize={bidsPageSize}
-                onPageChange={setBidsPage}
-                onPageSizeChange={setBidsPageSize}
-                pageSizeOptions={[5, 10, 25]}
-                itemName="bids"
-                className="mt-4 pt-3 border-t border-slate-100"
-              />
-            </div>
-          )}
-
-          {/* ══════════════════ TAB 5: WINNING BIDDERS ══════════════════ */}
+          {/* ══════════════════ TAB 4: WINNING BIDDERS ══════════════════ */}
           {activeTab === "winners" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-6">
               <div>
@@ -1468,56 +1402,6 @@ export function ProviderDashboardClient({
                 itemName="concluded auctions"
                 className="mt-6 pt-4 border-t border-slate-100"
               />
-            </div>
-          )}
-
-          {/* ══════════════════ TAB: REPORTS ══════════════════ */}
-          {activeTab === "reports" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900">
-                    Seller Sales & Auction Reports
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Historical metrics, auction clearance rate, and gross
-                    revenue summary.
-                  </p>
-                </div>
-                <button
-                  onClick={() => alert("Downloading CSV Report...")}
-                  className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-slate-800"
-                >
-                  Export CSV Summary
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-3 text-xs">
-                <div className="rounded-xl bg-slate-50 p-4">
-                  <span className="text-slate-400 block">
-                    Total Auctions Hosted
-                  </span>
-                  <span className="text-2xl font-bold text-slate-900 mt-1 block">
-                    {auctions.length}
-                  </span>
-                </div>
-                <div className="rounded-xl bg-slate-50 p-4">
-                  <span className="text-slate-400 block">
-                    Unique Participating Bidders
-                  </span>
-                  <span className="text-2xl font-bold text-slate-900 mt-1 block">
-                    {uniqueBidders.length}
-                  </span>
-                </div>
-                <div className="rounded-xl bg-slate-50 p-4">
-                  <span className="text-slate-400 block">
-                    Settled Gross Volume
-                  </span>
-                  <span className="text-2xl font-bold text-emerald-600 mt-1 block">
-                    {totalSales.toLocaleString()} ETB
-                  </span>
-                </div>
-              </div>
             </div>
           )}
 
@@ -1744,202 +1628,6 @@ export function ProviderDashboardClient({
           )}
         </main>
       </div>
-
-      {selectedBid && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setSelectedBid(null);
-          }}
-        >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="seller-bid-details-title"
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl dark:bg-slate-900"
-          >
-            <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-blue-600">
-                  Bid record
-                </p>
-                <h2
-                  id="seller-bid-details-title"
-                  className="mt-1 text-xl font-bold text-slate-900 dark:text-white"
-                >
-                  {selectedBid.auctionTitle}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedBid(null)}
-                aria-label="Close bid details"
-                className="rounded-full bg-slate-100 p-2 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <dl className="mt-5 grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
-                <dt className="text-xs text-slate-500">Bid amount</dt>
-                <dd className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
-                  {Number(selectedBid.amount).toLocaleString()} ETB
-                </dd>
-              </div>
-              <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
-                <dt className="text-xs text-slate-500">Bid status</dt>
-                <dd className="mt-1 font-semibold text-slate-900 dark:text-white">
-                  {selectedBid.status}
-                </dd>
-              </div>
-              <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
-                <dt className="text-xs text-slate-500">Submitted</dt>
-                <dd className="mt-1 text-sm font-medium text-slate-900 dark:text-white">
-                  {new Date(selectedBid.createdAt).toLocaleString()}
-                </dd>
-              </div>
-              <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
-                <dt className="text-xs text-slate-500">Auction status / end</dt>
-                <dd className="mt-1 text-sm font-medium text-slate-900 dark:text-white">
-                  {selectedBid.auctionStatus || "Unknown"}
-                  {selectedBid.auctionEndAt
-                    ? ` · ${new Date(selectedBid.auctionEndAt).toLocaleString()}`
-                    : ""}
-                </dd>
-              </div>
-            </dl>
-
-            <div className="mt-5 rounded-2xl border border-slate-200 p-4 dark:border-slate-700">
-              <h3 className="font-semibold text-slate-900 dark:text-white">
-                Bidder
-              </h3>
-              <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <dt className="text-xs text-slate-500">Name</dt>
-                  <dd className="mt-1 text-sm font-medium text-slate-800 dark:text-slate-200">
-                    {selectedBid.bidder?.name || "Unavailable"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Email</dt>
-                  <dd className="mt-1 break-all text-sm font-medium text-slate-800 dark:text-slate-200">
-                    {selectedBid.bidder?.email || "Unavailable"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Account status</dt>
-                  <dd className="mt-1 text-sm font-medium text-slate-800 dark:text-slate-200">
-                    {selectedBid.bidder?.status || "Unknown"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Bidder ID</dt>
-                  <dd className="mt-1 break-all font-mono text-xs text-slate-600 dark:text-slate-300">
-                    {selectedBid.bidderId}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-
-            <div className="mt-5 rounded-2xl border border-slate-200 p-4 dark:border-slate-700">
-              <h3 className="font-semibold text-slate-900 dark:text-white">
-                Bid payment
-              </h3>
-              {selectedBid.payment ? (
-                <>
-                  <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <dt className="text-xs text-slate-500">Payment status</dt>
-                      <dd className="mt-1 text-sm font-semibold text-slate-800 dark:text-slate-200">
-                        {selectedBid.payment.status}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-slate-500">Payment amount</dt>
-                      <dd className="mt-1 text-sm font-medium text-slate-800 dark:text-slate-200">
-                        {Number(selectedBid.payment.amount).toLocaleString()}{" "}
-                        {selectedBid.payment.currency}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-slate-500">Method</dt>
-                      <dd className="mt-1 text-sm font-medium text-slate-800 dark:text-slate-200">
-                        {selectedBid.payment.method}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-slate-500">
-                        Transaction reference
-                      </dt>
-                      <dd className="mt-1 break-all font-mono text-xs text-slate-700 dark:text-slate-300">
-                        {selectedBid.payment.transactionRef || "Not provided"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-slate-500">
-                        Payment submitted
-                      </dt>
-                      <dd className="mt-1 text-sm text-slate-700 dark:text-slate-300">
-                        {new Date(
-                          selectedBid.payment.createdAt,
-                        ).toLocaleString()}
-                      </dd>
-                    </div>
-                    {selectedBid.payment.verifiedAt && (
-                      <div>
-                        <dt className="text-xs text-slate-500">
-                          Payment verified
-                        </dt>
-                        <dd className="mt-1 text-sm text-slate-700 dark:text-slate-300">
-                          {new Date(
-                            selectedBid.payment.verifiedAt,
-                          ).toLocaleString()}
-                        </dd>
-                      </div>
-                    )}
-                  </dl>
-                  {selectedBid.payment.rejectionReason && (
-                    <p className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
-                      Rejection reason: {selectedBid.payment.rejectionReason}
-                    </p>
-                  )}
-                  {(selectedBid.payment.receiptUrl ||
-                    selectedBid.payment.bankReferenceUrl) && (
-                    <div className="mt-4 flex flex-wrap gap-3">
-                      {selectedBid.payment.receiptUrl && (
-                        <a
-                          href={selectedBid.payment.receiptUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-sm font-semibold text-blue-700 underline dark:text-blue-300"
-                        >
-                          Open receipt
-                        </a>
-                      )}
-                      {selectedBid.payment.bankReferenceUrl && (
-                        <a
-                          href={selectedBid.payment.bankReferenceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-sm font-semibold text-blue-700 underline dark:text-blue-300"
-                        >
-                          Open payment evidence
-                        </a>
-                      )}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-                  No bid payment record has been submitted.
-                </p>
-              )}
-            </div>
-          </section>
-        </div>
-      )}
 
       {/* Edit Listing Modal */}
       {showEditListingModal && selectedListingForEdit && (

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { CustomerDashboardClient } from "@/components/customer-dashboard-client";
 import { syncAuctionStatuses } from "@/lib/auction-lifecycle";
 import { isGoogleOnlyAccount } from "@/lib/account";
+import { isBidderFullyApproved } from "@/lib/bidder-registration-shared";
 
 export const dynamic = "force-dynamic";
 
@@ -209,46 +210,37 @@ export default async function CustomerPage({
   const googleOnlyAccount = await isGoogleOnlyAccount(user.id);
   // cspell:enable
 
-  // Fetch buyer's bid registrations & entry fees for all visible auctions
+  // Fetch buyer's bid registrations for all visible auctions
   const auctionIds = auctions.map((a) => a.id);
-  const [bidRegistrations, buyerEntryFees] = auctionIds.length
-    ? await Promise.all([
-        prisma.buyerBidRegistration.findMany({
-          where: { auctionId: { in: auctionIds }, buyerId: user.id },
-          select: {
-            id: true,
-            auctionId: true,
-            status: true,
-            paymentMethod: true,
-            paymentProofUrl: true,
-            txRef: true,
-            note: true,
-          },
-        }),
-        prisma.buyerAuctionEntryFee.findMany({
-          where: { auctionId: { in: auctionIds }, buyerId: user.id },
-          select: {
-            auctionId: true,
-            status: true,
-            amount: true,
-            id: true,
-            txRef: true,
-            method: true,
-          },
-        }),
-      ])
-    : [[], []];
+  const bidRegistrations = auctionIds.length
+    ? await prisma.buyerBidRegistration.findMany({
+        where: { auctionId: { in: auctionIds }, buyerId: user.id },
+        select: {
+          id: true,
+          auctionId: true,
+          status: true,
+          entryFeeStatus: true,
+          entryFeeNote: true,
+          applicationStatus: true,
+          identityVerified: true,
+          depositStatus: true,
+          correctionNote: true,
+          paymentMethod: true,
+          paymentProofUrl: true,
+          txRef: true,
+          note: true,
+          feeAmount: true,
+          securityDepositAmount: true,
+          submittedAt: true,
+          approvedAt: true,
+          approvalDialogSeenAt: true,
+        },
+      })
+    : [];
 
-  const paidEntranceFeeAuctionIds = Array.from(
-    new Set([
-      ...bidRegistrations
-        .filter((r) => r.status === "PAID" || r.status === "WAIVED")
-        .map((r) => r.auctionId),
-      ...buyerEntryFees
-        .filter((f) => f.status === "CONFIRMED")
-        .map((f) => f.auctionId),
-    ]),
-  );
+  const paidEntranceFeeAuctionIds = bidRegistrations
+    .filter((r) => isBidderFullyApproved(r))
+    .map((r) => r.auctionId);
 
   const dashboardUser = {
     id: user.id,
@@ -272,8 +264,13 @@ export default async function CustomerPage({
       isGoogleOnlyAccount={googleOnlyAccount}
       initialTab={initialTab}
       paidEntranceFeeAuctionIds={paidEntranceFeeAuctionIds}
-      entranceFeeRegistrations={bidRegistrations.map(
-        ({ auctionId, ...registration }) => ({ auctionId, registration }),
+      entranceFeeRegistrations={JSON.parse(
+        JSON.stringify(
+          bidRegistrations.map(({ auctionId, ...registration }) => ({
+            auctionId,
+            registration,
+          })),
+        ),
       )}
       auctions={JSON.parse(JSON.stringify(auctions))}
       myBids={JSON.parse(JSON.stringify(myBids))}

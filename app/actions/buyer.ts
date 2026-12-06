@@ -11,7 +11,7 @@ import {
   extendedDeadline,
   isValidBid,
 } from "@/lib/auction-bidding";
-import { bidEligibility } from "@/lib/auction-eligibility";
+import { verifyBidderAuthorization } from "@/lib/bidder-authorization";
 import { logAudit, rateLimit } from "@/lib/security";
 import {
   bidSchema,
@@ -102,49 +102,24 @@ export async function placeBuyerBidAction(auctionId: string, amountInput: string
       }
 
       const now = new Date();
-      const eligibility = bidEligibility(
-        {
-          auctionStatus: auction.status,
-          listingStatus: auction.listing.status,
-          entryFeeStatus: auction.listing.entryFeeStatus,
-          startAt: auction.startAt,
-          endAt: auction.endAt,
-        },
+      const bidderAuth = await verifyBidderAuthorization(tx, {
+        user,
+        auction,
         now,
-      );
-      if (!eligibility.ok)
-        return { success: false as const, error: eligibility.message };
-
-      const [entryFee, registration, pendingBid] = await Promise.all([
-        tx.buyerAuctionEntryFee.findUnique({
-          where: { auctionId_buyerId: { auctionId, buyerId: user.id } },
-          select: { status: true },
-        }),
-        tx.buyerBidRegistration.findUnique({
-          where: { auctionId_buyerId: { auctionId, buyerId: user.id } },
-          select: { status: true },
-        }),
-        tx.bid.findFirst({
-          where: {
-            auctionId,
-            bidderId: user.id,
-            status: "PENDING",
-            payment: { status: { in: ["PENDING", "UNDER_REVIEW"] } },
-          },
-          select: { id: true },
-        }),
-      ]);
-
-      if (
-        entryFee?.status !== "CONFIRMED" &&
-        registration?.status !== "PAID" &&
-        registration?.status !== "WAIVED"
-      ) {
-        return {
-          success: false as const,
-          error: "Your entrance fee must be approved before you can bid.",
-        };
+      });
+      if (!bidderAuth.ok) {
+        return { success: false as const, error: bidderAuth.error };
       }
+
+      const pendingBid = await tx.bid.findFirst({
+        where: {
+          auctionId,
+          bidderId: user.id,
+          status: "PENDING",
+          payment: { status: { in: ["PENDING", "UNDER_REVIEW"] } },
+        },
+        select: { id: true },
+      });
       if (pendingBid) {
         return {
           success: false as const,

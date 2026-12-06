@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ETHomeLogo } from "./ethome-brand";
-import { ThemeToggle } from "./theme-toggle";
 import { Search, ChevronRight, Menu, X } from "lucide-react";
 
 export function HomeHeader({
@@ -52,9 +51,6 @@ export function HomeHeader({
 
         {/* Right Controls */}
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Background & Theme Color Toggle */}
-          <ThemeToggle />
-
           <Link
             href="/buyer?tab=browse"
             className="p-2 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 transition-colors rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"

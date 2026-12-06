@@ -44,7 +44,6 @@ import {
 import { ETHomeLogo } from "./ethome-brand";
 import { Pagination } from "./pagination";
 import { LogoutButton } from "./logout-button";
-import { ThemeToggle } from "./theme-toggle";
 import {
   reviewListingAction,
   reviewAuctionWinnerAction,
@@ -66,7 +65,10 @@ import {
   markNotificationReadAction,
 } from "@/app/actions/buyer";
 import { AccountManagement } from "@/components/account-management";
-import { adminConfirmBuyerRegistrationAction } from "@/app/actions/bid-registration";
+import {
+  AdminBidderVerificationPanel,
+  type AdminBidderRegistrationRecord,
+} from "@/components/admin-bidder-verification";
 import {
   deleteListingAction,
   updateListingAction,
@@ -103,35 +105,7 @@ type AdminSellerProfile = {
   createdAt: string;
 };
 
-type AdminBuyerRegistration = {
-  id: string;
-  buyerId: string;
-  auctionId: string;
-  feeAmount: number | string;
-  currency: string;
-  paymentMethod: string | null;
-  paymentProofUrl: string | null;
-  status: string;
-  txRef: string | null;
-  paidAt: string | null;
-  createdAt: string;
-  buyer: {
-    id: string;
-    name: string;
-    email: string;
-    phone: string | null;
-    status: string;
-    createdAt: string;
-    emailVerifiedAt: string | null;
-    buyerProfile: {
-      address: string | null;
-      preferredLocation: string | null;
-      idDocumentUrl: string | null;
-      isVerified: boolean;
-    } | null;
-  };
-  auction: { id: string; listing: { title: string } };
-};
+type AdminBuyerRegistration = AdminBidderRegistrationRecord;
 
 type AdminListing = {
   id: string;
@@ -479,11 +453,10 @@ export function AdminDashboardClient({
   const selectedBidListing = selectedBid?.auction?.listing;
   const selectedBidSeller =
     selectedBidListing?.seller ?? selectedBid?.auction?.seller;
-  const [selectedBuyerRegistration, setSelectedBuyerRegistration] =
-    useState<AdminBuyerRegistration | null>(null);
-  const [buyerReviewNote, setBuyerReviewNote] = useState("");
   const pendingBuyerRegistrations = buyerRegistrations.filter(
-    (registration) => registration.status === "PENDING",
+    (registration) =>
+      registration.entryFeeStatus === "PENDING" ||
+      registration.applicationStatus === "PENDING_REVIEW",
   );
   const pendingSellerProfiles = sellerProfiles.filter(
     (seller) => seller.status === "PENDING" || seller.status === "UNDER_REVIEW",
@@ -580,18 +553,6 @@ export function AdminDashboardClient({
   const paginatedSellerProfiles = sellerProfiles.slice(
     (sellerProfilesPage - 1) * sellerProfilesPageSize,
     sellerProfilesPage * sellerProfilesPageSize,
-  );
-
-  const [buyerRegistrationsPage, setBuyerRegistrationsPage] = useState(1);
-  const [buyerRegistrationsPageSize, setBuyerRegistrationsPageSize] =
-    useState(10);
-  const buyerRegistrationsTotalPages = Math.max(
-    1,
-    Math.ceil(buyerRegistrations.length / buyerRegistrationsPageSize),
-  );
-  const paginatedBuyerRegistrations = buyerRegistrations.slice(
-    (buyerRegistrationsPage - 1) * buyerRegistrationsPageSize,
-    buyerRegistrationsPage * buyerRegistrationsPageSize,
   );
 
   const [categoriesPage, setCategoriesPage] = useState(1);
@@ -1087,7 +1048,6 @@ export function AdminDashboardClient({
                 </span>
               )}
             </button>
-            <ThemeToggle />
             <div className="relative">
               <button
                 type="button"
@@ -1602,377 +1562,10 @@ export function AdminDashboardClient({
           )}
 
           {activeTab === "buyers" && (
-            <div className="space-y-5">
-              <div
-                className={
-                  selectedBuyerRegistration ? "hidden" : "space-y-5"
-                }
-              >
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  Buyer Registration List
-                </h2>
-                <p className="text-xs text-slate-500">
-                  View buyer registrations and their entry-fee approval status.
-                  Pending records can be reviewed and decided here.
-                </p>
-              </div>
-
-              {buyerRegistrations.length === 0 ? (
-                <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500">
-                  No buyer registrations found.
-                </p>
-              ) : (
-                <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-slate-400">
-                        <th className="p-4 font-semibold">Buyer</th>
-                        <th className="p-4 font-semibold">Auction</th>
-                        <th className="p-4 font-semibold">Entry fee</th>
-                        <th className="p-4 font-semibold">Status</th>
-                        <th className="p-4 font-semibold">Submitted</th>
-                        <th className="p-4 text-right font-semibold">Details</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {paginatedBuyerRegistrations.map((registration) => (
-                        <tr
-                          key={registration.id}
-                          className="hover:bg-slate-50"
-                        >
-                          <td className="p-4">
-                            <div className="font-semibold text-slate-900">
-                              {registration.buyer.name}
-                            </div>
-                            <div className="text-slate-500">
-                              {registration.buyer.email}
-                            </div>
-                          </td>
-                          <td className="p-4 text-slate-700">
-                            {registration.auction.listing.title}
-                          </td>
-                          <td className="p-4 font-semibold text-slate-900">
-                            {Number(registration.feeAmount).toLocaleString()}{" "}
-                            {registration.currency}
-                          </td>
-                          <td className="p-4">
-                            <span
-                              className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                                registration.status === "PAID" ||
-                                registration.status === "WAIVED"
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : registration.status === "REJECTED"
-                                    ? "bg-rose-50 text-rose-700"
-                                    : "bg-amber-50 text-amber-700"
-                              }`}
-                            >
-                              {registration.status}
-                            </span>
-                          </td>
-                          <td className="p-4 text-slate-600">
-                            {new Date(
-                              registration.createdAt,
-                            ).toLocaleDateString()}
-                          </td>
-                          <td className="p-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setBuyerReviewNote("");
-                                setSelectedBuyerRegistration(registration);
-                              }}
-                              className="rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700"
-                            >
-                              {registration.status === "PENDING"
-                                ? "Review Buyer"
-                                : "View Details"}
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              <Pagination
-                currentPage={buyerRegistrationsPage}
-                totalPages={buyerRegistrationsTotalPages}
-                totalItems={buyerRegistrations.length}
-                pageSize={buyerRegistrationsPageSize}
-                onPageChange={setBuyerRegistrationsPage}
-                onPageSizeChange={setBuyerRegistrationsPageSize}
-                pageSizeOptions={[10, 20, 50]}
-                itemName="buyer registrations"
-                className="pt-2 border-t border-slate-100"
-              />
-              </div>
-
-              {selectedBuyerRegistration && (
-                <div
-                  className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
-                >
-                  <section
-                    aria-labelledby="buyer-review-title"
-                    className="mx-auto max-w-3xl space-y-5"
-                  >
-                    <div className="flex items-start justify-between border-b border-slate-100 pb-4">
-                      <div>
-                        <h3
-                          id="buyer-review-title"
-                          className="text-lg font-bold text-slate-900"
-                        >
-                          Review Buyer Application
-                        </h3>
-                        <p className="text-xs text-slate-500">
-                          Check the buyer profile and payment evidence before
-                          making a decision.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedBuyerRegistration(null)}
-                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        Back to buyer registrations
-                      </button>
-                    </div>
-
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="rounded-xl border border-slate-200 p-4">
-                        <h4 className="mb-3 text-sm font-bold text-slate-900">
-                          Buyer information
-                        </h4>
-                        <dl className="space-y-2 text-xs">
-                          <div>
-                            <dt className="text-slate-500">Full name</dt>
-                            <dd className="font-semibold text-slate-900">
-                              {selectedBuyerRegistration.buyer.name}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Email</dt>
-                            <dd className="font-semibold text-slate-900">
-                              {selectedBuyerRegistration.buyer.email}
-                              {selectedBuyerRegistration.buyer.emailVerifiedAt
-                                ? " (verified)"
-                                : " (not verified)"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Phone</dt>
-                            <dd className="text-slate-900">
-                              {selectedBuyerRegistration.buyer.phone ||
-                                "Not provided"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Address</dt>
-                            <dd className="text-slate-900">
-                              {selectedBuyerRegistration.buyer.buyerProfile
-                                ?.address || "Not provided"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">
-                              Preferred location
-                            </dt>
-                            <dd className="text-slate-900">
-                              {selectedBuyerRegistration.buyer.buyerProfile
-                                ?.preferredLocation || "Not provided"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Account status</dt>
-                            <dd className="text-slate-900">
-                              {selectedBuyerRegistration.buyer.status}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Registered</dt>
-                            <dd className="text-slate-900">
-                              {new Date(
-                                selectedBuyerRegistration.buyer.createdAt,
-                              ).toLocaleString()}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Buyer profile</dt>
-                            <dd className="text-slate-900">
-                              {selectedBuyerRegistration.buyer.buyerProfile
-                                ?.isVerified
-                                ? "Verified"
-                                : "Not verified"}
-                            </dd>
-                          </div>
-                        </dl>
-                        {selectedBuyerRegistration.buyer.buyerProfile
-                          ?.idDocumentUrl && (
-                          <a
-                            href={
-                              selectedBuyerRegistration.buyer.buyerProfile
-                                .idDocumentUrl
-                            }
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 underline"
-                          >
-                            View buyer ID document <ExternalLink size={12} />
-                          </a>
-                        )}
-                      </div>
-
-                      <div className="rounded-xl border border-slate-200 p-4">
-                        <h4 className="mb-3 text-sm font-bold text-slate-900">
-                          Entry-fee payment
-                        </h4>
-                        <dl className="space-y-2 text-xs">
-                          <div>
-                            <dt className="text-slate-500">Auction / listing</dt>
-                            <dd className="font-semibold text-slate-900">
-                              {selectedBuyerRegistration.auction.listing.title}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Fee amount</dt>
-                            <dd className="font-semibold text-slate-900">
-                              {Number(
-                                selectedBuyerRegistration.feeAmount,
-                              ).toLocaleString()}{" "}
-                              {selectedBuyerRegistration.currency}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Status</dt>
-                            <dd className="font-semibold text-amber-700">
-                              {selectedBuyerRegistration.status}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Payment method</dt>
-                            <dd className="text-slate-900">
-                              {selectedBuyerRegistration.paymentMethod ||
-                                "Not provided"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">
-                              Transaction reference
-                            </dt>
-                            <dd className="break-all font-mono text-slate-900">
-                              {selectedBuyerRegistration.txRef ||
-                                "Not provided"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Submitted</dt>
-                            <dd className="text-slate-900">
-                              {new Date(
-                                selectedBuyerRegistration.createdAt,
-                              ).toLocaleString()}
-                            </dd>
-                          </div>
-                        </dl>
-                        {selectedBuyerRegistration.paymentProofUrl ? (
-                          <a
-                            href={selectedBuyerRegistration.paymentProofUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-3 inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 underline"
-                          >
-                            Open transaction evidence{" "}
-                            <ExternalLink size={12} />
-                          </a>
-                        ) : (
-                          <p className="mt-3 rounded-lg bg-rose-50 p-3 text-xs font-semibold text-rose-700">
-                            No transaction evidence was submitted. Approval is
-                            unavailable until valid evidence is provided.
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {selectedBuyerRegistration.status === "PENDING" ? (
-                      <>
-                        <label className="block text-xs font-medium text-slate-600">
-                          Review note
-                          <textarea
-                            value={buyerReviewNote}
-                            onChange={(event) =>
-                              setBuyerReviewNote(event.target.value)
-                            }
-                            maxLength={500}
-                            placeholder="Optional note, or explain what needs correction if rejecting"
-                            className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                            rows={2}
-                          />
-                        </label>
-
-                        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-                          <button
-                            type="button"
-                            disabled={isPending}
-                            onClick={() => {
-                              startTransition(async () => {
-                                const result =
-                                  await adminConfirmBuyerRegistrationAction(
-                                    selectedBuyerRegistration.id,
-                                    "REJECTED",
-                                    buyerReviewNote,
-                                  );
-                                setActionMsg(result);
-                                if (result.success) {
-                                  setSelectedBuyerRegistration(null);
-                                  router.refresh();
-                                }
-                              });
-                            }}
-                            className="rounded-lg border border-rose-200 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                          >
-                            Reject Buyer
-                          </button>
-                          <button
-                            type="button"
-                            disabled={
-                              isPending ||
-                              !selectedBuyerRegistration.paymentMethod ||
-                              !selectedBuyerRegistration.paymentProofUrl ||
-                              !selectedBuyerRegistration.txRef ||
-                              Number(selectedBuyerRegistration.feeAmount) <= 0
-                            }
-                            onClick={() => {
-                              startTransition(async () => {
-                                const result =
-                                  await adminConfirmBuyerRegistrationAction(
-                                    selectedBuyerRegistration.id,
-                                    "PAID",
-                                    buyerReviewNote,
-                                  );
-                                setActionMsg(result);
-                                if (result.success) {
-                                  setSelectedBuyerRegistration(null);
-                                  router.refresh();
-                                }
-                              });
-                            }}
-                            className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            Approve Buyer
-                          </button>
-                        </div>
-                      </>
-                    ) : (
-                      <div className="flex justify-end border-t border-slate-100 pt-4">
-                        <span className="text-xs font-semibold text-slate-600">
-                          Registration status:{" "}
-                          {selectedBuyerRegistration.status}
-                        </span>
-                      </div>
-                    )}
-                  </section>
-                </div>
-              )}
-            </div>
+            <AdminBidderVerificationPanel
+              registrations={buyerRegistrations}
+              onActionResult={(result) => setActionMsg(result)}
+            />
           )}
 
           {/* ══════════════════ TAB 4: APPROVE LISTINGS ══════════════════ */}

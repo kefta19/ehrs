@@ -3,7 +3,7 @@ import "server-only";
 import { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { can } from "@/lib/rbac";
-import { bidEligibility } from "@/lib/auction-eligibility";
+import { verifyBidderAuthorization } from "@/lib/bidder-authorization";
 import { crossTenant } from "@/lib/tenant";
 import { rateLimit, logAudit } from "@/lib/security";
 import { notify } from "@/lib/notify";
@@ -68,17 +68,12 @@ export async function placeBid(input: {
           throw new BidError("You cannot bid on your own auction.");
 
         const now = new Date();
-        const e = bidEligibility(
-          {
-            auctionStatus: a.status,
-            listingStatus: a.listing.status,
-            entryFeeStatus: a.listing.entryFeeStatus,
-            startAt: a.startAt,
-            endAt: a.endAt,
-          },
+        const authResult = await verifyBidderAuthorization(tx, {
+          user: { ...user, role: "BUYER" },
+          auction: a,
           now,
-        );
-        if (!e.ok) throw new BidError(e.message);
+        });
+        if (!authResult.ok) throw new BidError(authResult.error);
 
         const minimum = a.currentHighestBid.gt(0)
           ? a.currentHighestBid.add(a.minBidIncrement)

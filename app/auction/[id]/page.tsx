@@ -2,6 +2,13 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { AuctionDetailClient } from "@/components/auction-detail-client";
 import { syncAuctionStatuses } from "@/lib/auction-lifecycle";
+import {
+  calculateBidderEntryFee,
+  calculateSecurityDeposit,
+  getBidderWorkflowStage,
+  isBidderFullyApproved,
+  isEntryFeeApproved,
+} from "@/lib/bidder-registration-shared";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +59,7 @@ export default async function AuctionDetailPage({
       id: true,
       status: true,
       type: true,
+      createdAt: true,
       startAt: true,
       endAt: true,
       startingPrice: true,
@@ -79,7 +87,7 @@ export default async function AuctionDetailPage({
           features: true,
           attributes: true,
           videoUrl: true,
-          images: { orderBy: { displayOrder: "asc" } },
+          images: { orderBy: [{ isPrimary: "desc" }, { displayOrder: "asc" }] },
           category: { select: { name: true } },
           seller: {
             select: {
@@ -125,8 +133,12 @@ export default async function AuctionDetailPage({
     );
   }
 
-  // Only show approved auctions to public
+  const isOwnerOrAdmin =
+    user?.role === "ADMIN" || user?.id === auction.listing.seller.id;
+
+  // Only show approved auctions to public (owners and admins may inspect their own pre-approval auctions)
   if (
+    !isOwnerOrAdmin &&
     auction.listing.status !== "APPROVED" &&
     !(auction.listing.status === "AUCTIONED" && auction.result?.reserveMet)
   ) {
@@ -140,40 +152,89 @@ export default async function AuctionDetailPage({
     );
   }
 
-  // Check if user has paid entrance fee
-  let hasPaidEntranceFee = false;
-  let entranceFee = null;
+  const [totalApprovedBidsCount, registeredBiddersCount] = await Promise.all([
+    prisma.bid.count({ where: { auctionId: id, status: "APPROVED" } }),
+    isOwnerOrAdmin
+      ? prisma.buyerBidRegistration.count({ where: { auctionId: id } })
+      : Promise.resolve(null),
+  ]);
+
+  // Check user's bidder entry-fee & registration verification state
+  let isApprovedToBid = false;
+  let hasEntryFeeApproved = false;
+  let entranceFee: {
+    id: string;
+    status: string;
+    entryFeeStatus: string;
+    entryFeeNote: string | null;
+    applicationStatus: string;
+    identityVerified: boolean;
+    depositStatus: string;
+    correctionNote: string | null;
+    paymentProofUrl: string | null;
+    note: string | null;
+    workflowStage: string;
+    showApprovalPopup: boolean;
+    entryFeeAmount: number;
+    securityDepositAmount: number;
+  } | null = null;
+
+  const entryFeeAmount = calculateBidderEntryFee(
+    auction.startingPrice.toString(),
+  );
+  const securityDepositAmount = calculateSecurityDeposit(
+    auction.startingPrice.toString(),
+  );
 
   if (user) {
-    const [registration, existingEntryFee] = await Promise.all([
-      prisma.buyerBidRegistration.findUnique({
-        where: {
-          auctionId_buyerId: {
-            auctionId: id,
-            buyerId: user.id,
-          },
+    const registration = await prisma.buyerBidRegistration.findUnique({
+      where: {
+        auctionId_buyerId: {
+          auctionId: id,
+          buyerId: user.id,
         },
-      }),
-      prisma.buyerAuctionEntryFee.findUnique({
-        where: {
-          auctionId_buyerId: {
-            auctionId: id,
-            buyerId: user.id,
-          },
-        },
-        select: { status: true },
-      }),
-    ]);
+      },
+      select: {
+        id: true,
+        status: true,
+        entryFeeStatus: true,
+        entryFeeNote: true,
+        applicationStatus: true,
+        identityVerified: true,
+        depositStatus: true,
+        correctionNote: true,
+        paymentProofUrl: true,
+        note: true,
+        approvalDialogSeenAt: true,
+      },
+    });
 
-    hasPaidEntranceFee =
-      registration?.status === "PAID" ||
-      registration?.status === "WAIVED" ||
-      existingEntryFee?.status === "CONFIRMED";
-    entranceFee = registration;
+    hasEntryFeeApproved = isEntryFeeApproved(registration);
+    isApprovedToBid = isBidderFullyApproved(registration);
+
+    if (registration) {
+      entranceFee = {
+        id: registration.id,
+        status: registration.status,
+        entryFeeStatus: registration.entryFeeStatus,
+        entryFeeNote: registration.entryFeeNote,
+        applicationStatus: registration.applicationStatus,
+        identityVerified: registration.identityVerified,
+        depositStatus: registration.depositStatus,
+        correctionNote: registration.correctionNote,
+        paymentProofUrl: registration.paymentProofUrl,
+        note: registration.note,
+        workflowStage: getBidderWorkflowStage(registration),
+        showApprovalPopup:
+          isApprovedToBid && !registration.approvalDialogSeenAt,
+        entryFeeAmount,
+        securityDepositAmount,
+      };
+    }
   }
 
   const sellerContact =
-    user?.role === "BUYER" && hasPaidEntranceFee
+    user?.role === "BUYER" && hasEntryFeeApproved
       ? await prisma.user.findUnique({
           where: { id: auction.listing.seller.id },
           select: { email: true, phone: true },
@@ -218,8 +279,20 @@ export default async function AuctionDetailPage({
     <AuctionDetailClient
       auction={JSON.parse(JSON.stringify(auctionForClient))}
       user={user ? { id: user.id, role: user.role, email: user.email } : null}
-      hasPaidEntranceFee={hasPaidEntranceFee}
+      hasPaidEntranceFee={isApprovedToBid}
+      hasEntryFeeApproved={hasEntryFeeApproved}
+      entryFeeAmount={entryFeeAmount}
+      securityDepositAmount={securityDepositAmount}
       entranceFee={entranceFee ? JSON.parse(JSON.stringify(entranceFee)) : null}
+      ownerMonitoring={
+        isOwnerOrAdmin
+          ? {
+              createdAt: auction.createdAt.toISOString(),
+              registeredBiddersCount: registeredBiddersCount ?? 0,
+              totalApprovedBidsCount,
+            }
+          : null
+      }
     />
   );
 }
